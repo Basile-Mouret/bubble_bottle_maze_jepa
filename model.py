@@ -10,7 +10,7 @@ import numpy as np
 
 import matplotlib.pyplot as plt 
 
-device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")  # the code can be run either on GPU(i.e. cuda) or CPU
+device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu2")  # the code can be run either on GPU(i.e. cuda) or CPU
 #device = torch.device( "cpu")
 print( torch.__version__)
 print( device)
@@ -114,6 +114,20 @@ class Encoder(nn.Module):
             preds.append(p)
         return z[:, 0], torch.stack(preds, dim=1), z[:, 1:]
 
+    def rollout_runs(self, frames, tilts, actions, H=8):
+        # frames (R, 51, 130, 130), tilts (R, 51, 2), actions (R, 50, 2): R whole runs
+        R = frames.shape[0]
+        stacks = frames.unfold(1, 3, 1).movedim(-1, 2)  # (R, 49, 3, 130, 130), stack s ends at frame s+2
+        T = stacks.shape[1]
+        z = self.encode(stacks.flatten(0, 1), tilts[:, 2:].flatten(0, 1)).view(R, T, -1)
+        a = actions[:, 2:]  # the action taken at each stack's frame
+        W = T - H  # 41 starting points per run
+        p, preds = z[:, :W], []
+        for h in range(H):  # all 41 rollouts of all runs at once
+            p = p + self.predictor(torch.cat((p, a[:, h : h + W]), dim=-1))
+            preds.append(p)
+        targets = torch.stack([z[:, h + 1 : h + 1 + W] for h in range(H)], dim=2)
+        return z[:, :W], torch.stack(preds, dim=2), targets  # (R, 41, d), (R, 41, 8, d), (R, 41, 8, d)
 
 #Latent_dim = 32
 
@@ -162,21 +176,19 @@ def train_model(images, states, actions, model, num_epochs=400, batch_size=64, t
     loss_fn = vicreg_loss
     optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
 
-    dataset = WindowDataset(images, states, actions, horizon=8)
-    train_loader = DataLoader(dataset, batch_size=batch_size, shuffle=True, drop_last=True)
+    images_gpu = torch.as_tensor(images).to(device)                          # uint8
+    tilts_gpu = torch.as_tensor(states[..., 3:5] / 0.1, dtype=torch.float32).to(device)
+    actions_gpu = torch.as_tensor(actions, dtype=torch.float32).to(device)
 
     list_running_loss = []
     for epoch in range(num_epochs):
-
         #----- training
         model.train()
         running_loss = 0.
         running_count = 0
-        for frames, tilts, action in train_loader:
-            frames, tilts, action = frames.to(device), tilts.to(device), action.to(device)
-            z0, z_pred, z_target = model.rollout(frames.float() / 255, tilts, action)
-            loss, loss_detail = loss_fn(z_pred.flatten(0, 1), z_target.flatten(0, 1))
-
+        for idx in torch.randperm(len(images_gpu), device=device).split(16):  # 16 runs per step
+            z0, z_pred, z_target = model.rollout_runs(images_gpu[idx].float() / 255, tilts_gpu[idx], actions_gpu[idx])
+            loss, loss_detail = loss_fn(z_pred.flatten(0, 2), z_target.flatten(0, 2))
 
             optimizer.zero_grad()
             loss.backward()
@@ -216,7 +228,7 @@ def main():
     Latent_dim = 32
 
     model = Encoder(Latent_dim=Latent_dim, Action_dim=2, Tilt_dim=2).to(device)
-
+    compiled_model = torch.compile(model)
     # torchsummary
     summary(model.cnn, (3, 130, 130), device=device.type)
     summary(model.head, (256*2*2 + 2,), device=device.type)
@@ -224,7 +236,7 @@ def main():
 
 
     print("training runs:", len(images), "| test runs:", len(test["images"]))
-    model, losses = train_model(images, states, actions, model, num_epochs=50, batch_size=128, test_dataset=test_loader)
+    _, losses = train_model(images, states, actions, compiled_model, num_epochs=250, batch_size=128, test_dataset=test_loader)
     torch.save(model.state_dict(), "models/model_groupnorm.pt")
     np.save("models/losses_groupnorm.npy", losses)
 

@@ -12,6 +12,8 @@ from sklearn.linear_model import Ridge
 
 from model import *
 
+import sys
+print(sys.argv)
 
 # linear probes for the state
 
@@ -32,7 +34,7 @@ model_rand.eval()
 
 # trained model
 model = Encoder(Latent_dim=Latent_dim, Action_dim=2, Tilt_dim=2)
-model.load_state_dict(torch.load("models/model.pt", map_location="cpu"))
+model.load_state_dict(torch.load(sys.argv[1], map_location="cpu"))
 model.to(device)
 model.eval()
 
