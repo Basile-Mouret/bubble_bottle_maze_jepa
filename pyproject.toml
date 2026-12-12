@@ -1,0 +1,16 @@
+[project]
+name = "jepa-scratch"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
+    "scikit-learn>=1.10.0",
+    "torch>=2.15.0",
+    "torchsummary>=1.5.1",
+]
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.4.0",
+]
