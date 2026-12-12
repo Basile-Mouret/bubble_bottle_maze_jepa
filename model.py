@@ -55,32 +55,32 @@ class Encoder(nn.Module):
             # (b,3,130,130) -> (b,12,64,64)
             nn.Conv2d(in_channels=3, out_channels=12, kernel_size=4, stride=2, padding=0),
             nn.ReLU(True),
-            nn.BatchNorm2d(12),
+            nn.GroupNorm(4, 12),
 
             # (b,12,64,64) -> (b,16,32,32)
             nn.Conv2d(12, 16, kernel_size=3, stride=2, padding=1),
             nn.ReLU(True),
-            nn.BatchNorm2d(16),
+            nn.GroupNorm(4, 16),
 
             # (b,16,32,32) -> (b,32,16,16)
             nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
             nn.ReLU(True),
-            nn.BatchNorm2d(32),
+            nn.GroupNorm(4, 32),
 
             # (b,16,16,16) -> (b,32,8,8)
             nn.Conv2d(32, 64, kernel_size=3, stride=2, padding=1),
             nn.ReLU(True),
-            nn.BatchNorm2d(64),
+            nn.GroupNorm(4, 64),
 
             # (b,64,8,8) -> (b,128,4,4)
             nn.Conv2d(64, 128, kernel_size=3, stride=2, padding=1),
             nn.ReLU(True),
-            nn.BatchNorm2d(128),
+            nn.GroupNorm(4, 128),
 
             # (b,128,4,4) -> (b,256,2,2)
             nn.Conv2d(128, 256, kernel_size=3, stride=2, padding=1),
             nn.ReLU(True),
-            nn.BatchNorm2d(256),
+            nn.GroupNorm(4, 256),
 
             # (b,256,2,2) -> (b,1024) -> (b,Latent_dim)
             nn.Flatten()
@@ -187,12 +187,10 @@ def train_model(images, states, actions, model, num_epochs=400, batch_size=64, t
 
         list_running_loss.append(running_loss / running_count)
 
-        if epoch % 5 == 0:
-            print(epoch, f"test pred/copy error: {evaluate(model, test_dataset):.3f}")
-            # with torch.no_grad():
-            #     ratio = ((z_pred - z_target)**2).mean() / ((z0[:, None] - z_target)**2).mean()
-            # print(epoch, loss_detail, f"pred/copy error: {ratio.item():.3f}")
+        if epoch % 5 == 0 or epoch == num_epochs - 1:
+            print(epoch, loss_detail, f"test pred/copy error: {evaluate(model, test_dataset):.3f}")
             
+
     return model, list_running_loss
 
 @torch.no_grad()
@@ -208,9 +206,9 @@ def evaluate(model, loader):
 
 def main():
 
-    data = np.load("data.npz")
+    data = np.load("data/data.npz")
     images, states, actions = data["images"], data["states"], data["actions"]
-    test = np.load("test.npz")
+    test = np.load("data/test.npz")
     test_loader = DataLoader(WindowDataset(test["images"], test["states"], test["actions"], horizon=8), batch_size=128)
 
 
@@ -227,8 +225,8 @@ def main():
 
     print("training runs:", len(images), "| test runs:", len(test["images"]))
     model, losses = train_model(images, states, actions, model, num_epochs=50, batch_size=128, test_dataset=test_loader)
-    torch.save(model.state_dict(), "model.pt")
-    np.save("losses.npy", losses)
+    torch.save(model.state_dict(), "models/model_groupnorm.pt")
+    np.save("models/losses_groupnorm.npy", losses)
 
 if __name__ == "__main__":
     main()
