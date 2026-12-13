@@ -11,6 +11,8 @@ import numpy as np
 import matplotlib.pyplot as plt 
 
 import subprocess # for saving the commit hash with each model
+import os.path
+import sys
 
 device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu2")  # the code can be run either on GPU(i.e. cuda) or CPU
 #device = torch.device( "cpu")
@@ -87,8 +89,12 @@ class Encoder(nn.Module):
             # (b,256,2,2) -> (b,1024) -> (b,Latent_dim)
             nn.Flatten()
         )
+        self.embed_own_state = nn.Sequential(
+                nn.Linear(Tilt_dim, 32), nn.ReLU(True), 
+                nn.Linear(32, 32)
+                )
         self.head = nn.Sequential(
-            nn.Linear(256*2*2 + Tilt_dim, 256), nn.ReLU(True),
+            nn.Linear(256*2*2 + 32, 256), nn.ReLU(True),
             nn.Linear(256, self.Latent_dim),
         )
 
@@ -96,9 +102,12 @@ class Encoder(nn.Module):
            nn.Linear(Latent_dim + Action_dim, 2*Latent_dim), nn.ReLU(True),
            nn.Linear(2*Latent_dim, Latent_dim),
         )
+        
     def encode(self, image, tilt):
-        features = self.cnn(image)
-        return self.head(torch.cat((features, tilt), dim=1))
+        z_img = self.cnn(image)
+        z_state = self.embed_own_state(tilt)
+
+        return self.head(torch.cat((z_img, z_state), dim=1))
 
     def forward(self, image, tilt, action, target_image, target_tilt):
         z = self.encode(image, tilt)
@@ -219,11 +228,22 @@ def evaluate(model, loader):
     return pred_err / copy_err
 
 def git_commit():
-    if subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"]).strip():
+    if subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=yes"]).strip():
         raise RuntimeError("uncommitted changes: commit before training")
     return subprocess.check_output(["git", "rev-parse", "HEAD"]).decode().strip()
 
 def main():
+    commit_hash = git_commit()
+    model_name = "model_groupnorm"
+    model_path = "models/"+model_name+".pt"
+    losses_path = "models/losses_"+model_name+".npy"
+    if os.path.isfile(model_path):
+        print(f"model {model_name} already exists, please rename it")
+        sys.exit()
+    if os.path.isfile(losses_path):
+        print(f"loss file for {model_name} already exists, please rename it")
+        sys.exit()
+
 
     data = np.load("data/data.npz")
     images, states, actions = data["images"], data["states"], data["actions"]
@@ -237,15 +257,15 @@ def main():
     model = Encoder(Latent_dim=Latent_dim, Action_dim=2, Tilt_dim=2).to(device)
     compiled_model = torch.compile(model)
     # torchsummary
-    summary(model.cnn, (3, 130, 130), device=device.type)
-    summary(model.head, (256*2*2 + 2,), device=device.type)
-    summary(model.predictor, (Latent_dim + 2,), device=device.type)
+    # summary(model.cnn, (3, 130, 130), device=device.type)
+    # summary(model.head, (256*2*2 + 32,), device=device.type)
+    # summary(model.predictor, (Latent_dim + 2,), device=device.type)
 
 
     print("training runs:", len(images), "| test runs:", len(test["images"]))
     _, losses = train_model(images, states, actions, compiled_model, num_epochs=250, batch_size=128, test_dataset=test_loader)
-    torch.save({"state_dict" : model.state_dict(), "git_commit" : git_commit()}, "models/model_groupnorm.pt")
-    np.save("models/losses_groupnorm.npy", losses)
+    torch.save({"state_dict" : model.state_dict(), "git_commit" : commit_hash}, model_path)
+    np.save(losses_path, losses)
 
 if __name__ == "__main__":
     main()
