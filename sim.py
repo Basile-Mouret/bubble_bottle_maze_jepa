@@ -173,11 +173,21 @@ class maze:
 
 class simulation_loop:
     def __init__(
-        self, maze_res=(8, 8), sim_res_mult=16, render_res_mult=2, start_coords=(0, 0), maze_seed=None
+        self,
+        maze_res=(8, 8),
+        sim_res_mult=16,
+        render_res_mult=2,
+        start_coords=(0, 0),
+        maze_seed=None,
     ) -> None:
         max_torque = 1  # to adapt
         self.maze = maze(
-            maze_res, start_coords, sim_res_mult, wall_thickness=2, openness=0.2, seed=maze_seed
+            maze_res,
+            start_coords,
+            sim_res_mult,
+            wall_thickness=2,
+            openness=0.2,
+            seed=maze_seed,
         )
         self.angle_limit = 0.1
         self.torque_limit = (-max_torque, max_torque)
@@ -187,24 +197,24 @@ class simulation_loop:
             [0, *self.maze.cell_center(start_coords), 0, 0, 0, 0, 0, 0], dtype=float
         )
         self.state_history = [self.state.copy()]
-        
+
         res, thick = self.maze.sim_resolution, self.maze.wall_thickness
         self.walls = np.array(self.maze.walls)[:, :, ::-1] * res + (thick - 1) / 2
 
     def timestepping(self, u, dt=0.01):
-        # TODO define coefficients correctly 
-        g = 5000.  # gravity constant
+        # TODO define coefficients correctly
+        g = 5000.0  # gravity constant
 
         max_tilt_speed = 0.2
-        c = 50. # rotation damping
+        c = 50.0  # rotation damping
         inv_I = c * max_tilt_speed / self.torque_limit[1]  # internia
 
-        c_rr = 0.005 # rolling friction coefficient
+        c_rr = 0.005  # rolling friction coefficient
 
         # u = (torque_theta, torque_phi) being the controls
         torque = np.clip(u, *self.torque_limit)
 
-        # this should be rewritten correctly using tuples 
+        # this should be rewritten correctly using tuples
         t, x, y, theta, phi, x_dot, y_dot, theta_dot, phi_dot = self.state
 
         coords = np.array([x, y])
@@ -213,20 +223,22 @@ class simulation_loop:
         angular_vel = np.array([theta_dot, phi_dot])
 
         t += dt
-        
-        vel += dt * 5/7 * g * np.sin(angles)
+
+        vel += dt * 5 / 7 * g * np.sin(angles)
         speed = np.linalg.norm(vel)
-        drop = dt * 5/7 * c_rr * g
-        vel = np.zeros(2) if speed <= drop else vel *(1- drop/speed)
+        drop = dt * 5 / 7 * c_rr * g
+        vel = np.zeros(2) if speed <= drop else vel * (1 - drop / speed)
         # update coords, TODO check collisions
         # check if the line (coords, coords_next) intersects with a or multiple walls
-        coords += dt*vel 
-        
+        coords += dt * vel
+
         r = self.maze.marble_radius + self.maze.wall_thickness / 2
         restitution = 0.5
 
         for _ in range(5):  # several passes for corners
-            closest = np.clip(coords, self.walls[:, 0], self.walls[:,1])  # closest point on every wall
+            closest = np.clip(
+                coords, self.walls[:, 0], self.walls[:, 1]
+            )  # closest point on every wall
             dist = np.linalg.norm(coords - closest, axis=1)
             k = np.argmin(dist)
             if dist[k] >= r - 1e-9 or dist[k] == 0:
@@ -236,15 +248,12 @@ class simulation_loop:
             vel_n = np.dot(vel, n)
             if vel_n < 0:  # only bounce if moving towards the wall
                 vel = vel - (1 + restitution) * vel_n * n
-                
 
         # if it does, we need to find collision point simple as it is circle/line then compute how much the wall absorbs, how much energy stays as momentum and how the ball is reflected. this should be put in a for loop until no more walls are crossed or the marble stays put.
-        
+
         # too much for this simple simulation, lets just check if the marble is inside a wall after dt, and push it out + apply bounce if its the case
 
-        
-
-        angular_vel = (angular_vel + dt*inv_I*torque) / (1 + dt * c)
+        angular_vel = (angular_vel + dt * inv_I * torque) / (1 + dt * c)
 
         angles = angles + dt * angular_vel
 
@@ -306,11 +315,11 @@ class simulation_loop:
         timer.start()
         plt.show()
 
-    def reset(self,  rng_action):
+    def reset(self, rng_action):
         "changes to a random state, keeps the same maze"
         r = self.maze.marble_radius + self.maze.wall_thickness / 2
         while True:
-            coords = rng_action.uniform((0,0), self.maze.layout.shape)
+            coords = rng_action.uniform((0, 0), self.maze.layout.shape)
             closest = np.clip(coords, self.walls[:, 0], self.walls[:, 1])
             if np.linalg.norm(coords - closest, axis=1).min() >= r:
                 break
@@ -321,9 +330,11 @@ class simulation_loop:
 
     def snapshot(self):
         img = self.maze.render(self.state[1:3], render_scale=1)
-        return (img[...,0] * 255).round().astype(np.uint8)
+        return (img[..., 0] * 255).round().astype(np.uint8)
 
-    def record_training(self, action_seed, n_episodes=100, n_frames=50, steps_per_frame=5):
+    def record_training(
+        self, action_seed, n_episodes=100, n_frames=50, steps_per_frame=5
+    ):
         rng_action = np.random.default_rng(action_seed)
         images, states, actions = [], [], []
         for _ in range(n_episodes):
@@ -357,7 +368,6 @@ def draw_circle(img, center, radius, value):
     rr, cc = np.ogrid[: img.shape[0], : img.shape[1]]
     mask = (rr - center[0]) ** 2 + (cc - center[1]) ** 2 <= radius**2
     img[mask] = value
-
 
 
 def main():

@@ -13,6 +13,7 @@ from sklearn.linear_model import Ridge
 from model import *
 
 import sys
+
 print(sys.argv)
 
 # linear probes for the state
@@ -27,14 +28,14 @@ print("Loaded", test)
 Latent_dim = 32
 
 # random encoder
-torch.manual_seed(0)                      # so the random baseline is the same every run
+torch.manual_seed(0)  # so the random baseline is the same every run
 model_rand = Encoder(Latent_dim=Latent_dim, Action_dim=2, Tilt_dim=2)
 model_rand.to(device)
 model_rand.eval()
 
 # trained model
 model = Encoder(Latent_dim=Latent_dim, Action_dim=2, Tilt_dim=2)
-model.load_state_dict(torch.load(sys.argv[1], map_location="cpu")["state_dict"])
+load_checkpoint(model, sys.argv[1])
 model.to(device)
 model.eval()
 
@@ -43,16 +44,25 @@ print(coords.shape)
 
 # encode all the test_data
 
+
 def encode(model, npz, n_runs=None):
-    ds = WindowDataset(npz["images"][:n_runs], npz["states"][:n_runs],
-                       npz["actions"][:n_runs], horizon=8, return_state=True)
+    ds = WindowDataset(
+        npz["images"][:n_runs],
+        npz["states"][:n_runs],
+        npz["actions"][:n_runs],
+        horizon=8,
+        return_state=True,
+    )
     Z, S = [], []
     with torch.no_grad():
         for frames, tilts, action, state in DataLoader(ds, batch_size=128):
-            z0, _, _ = model.rollout(frames.to(device).float() / 255, tilts.to(device), action.to(device))
+            z0, _, _ = model.rollout(
+                frames.to(device).float() / 255, tilts.to(device), action.to(device)
+            )
             Z.append(z0.cpu())
             S.append(state[:, 0])
     return torch.cat(Z).numpy(), torch.cat(S).numpy()
+
 
 Z_train, S_train = encode(model, train, n_runs=300)
 Z_test, S_test = encode(model, test)
@@ -87,6 +97,7 @@ V_test = S_test[:, 5:7]  # tilts
 # plt.scatter(P[:, 0], P[:,1], c=Cs[:,1])
 # plt.show()
 
+
 def probe(name, Z_train, Y_train, Z_test, Y_test, reg):
     Z_scaler = StandardScaler()
     Z_scaler.fit(Z_train)
@@ -96,7 +107,9 @@ def probe(name, Z_train, Y_train, Z_test, Y_test, reg):
     print(
         f"{name:12s}",
         r2_score(
-            Y_scaler.transform(Y_test), reg.predict(Z_scaler.transform(Z_test)), multioutput="raw_values"
+            Y_scaler.transform(Y_test),
+            reg.predict(Z_scaler.transform(Z_test)),
+            multioutput="raw_values",
         ).round(3),
     )
 
@@ -104,20 +117,50 @@ def probe(name, Z_train, Y_train, Z_test, Y_test, reg):
 # probes
 print("\nFor the trained encoder : ")
 probe("position ridge", Z_train, C_train, Z_test, C_test, Ridge(alpha=1.0))
-probe("position KNN", Z_train, C_train, Z_test, C_test, KNeighborsRegressor(n_neighbors=10))
+probe(
+    "position KNN",
+    Z_train,
+    C_train,
+    Z_test,
+    C_test,
+    KNeighborsRegressor(n_neighbors=10),
+)
 probe("tilt ridge", Z_train, T_train, Z_test, T_test, Ridge(alpha=1.0))
 probe("tilt KNN", Z_train, T_train, Z_test, T_test, KNeighborsRegressor(n_neighbors=10))
 probe("velocity ridge", Z_train, V_train, Z_test, V_test, Ridge(alpha=1.0))
-probe("velocity KNN", Z_train, V_train, Z_test, V_test, KNeighborsRegressor(n_neighbors=10))
+probe(
+    "velocity KNN",
+    Z_train,
+    V_train,
+    Z_test,
+    V_test,
+    KNeighborsRegressor(n_neighbors=10),
+)
 
 # random encoder
 print("\nFor a random encoder : ")
 probe("position ridge", Zr_train, C_train, Zr_test, C_test, Ridge(alpha=1.0))
-probe("position KNN", Zr_train, C_train, Zr_test, C_test, KNeighborsRegressor(n_neighbors=10))
+probe(
+    "position KNN",
+    Zr_train,
+    C_train,
+    Zr_test,
+    C_test,
+    KNeighborsRegressor(n_neighbors=10),
+)
 probe("tilt ridge", Zr_train, T_train, Zr_test, T_test, Ridge(alpha=1.0))
-probe("tilt KNN", Zr_train, T_train, Zr_test, T_test, KNeighborsRegressor(n_neighbors=10))
+probe(
+    "tilt KNN", Zr_train, T_train, Zr_test, T_test, KNeighborsRegressor(n_neighbors=10)
+)
 probe("velocity ridge", Zr_train, V_train, Zr_test, V_test, Ridge(alpha=1.0))
-probe("velocity KNN", Zr_train, V_train, Zr_test, V_test, KNeighborsRegressor(n_neighbors=10))
+probe(
+    "velocity KNN",
+    Zr_train,
+    V_train,
+    Zr_test,
+    V_test,
+    KNeighborsRegressor(n_neighbors=10),
+)
 
 # Zs_train, Zs_test, Cs_train, Cs_test = train_test_split(Zs, Cs)
 # ridge_coord = Ridge(alpha=1.0)
