@@ -234,7 +234,7 @@ def git_commit():
 
 def main():
     commit_hash = git_commit()
-    model_name = "model_groupnorm"
+    model_name = "model_embed_tilt"
     model_path = "models/"+model_name+".pt"
     losses_path = "models/losses_"+model_name+".npy"
     if os.path.isfile(model_path):
