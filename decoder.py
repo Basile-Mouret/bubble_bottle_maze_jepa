@@ -141,7 +141,7 @@ def main():
 
 
     encoder = Encoder(Latent_dim=Latent_dim, Action_dim=2, Tilt_dim=2)
-    encoder.load_state_dict(torch.load("models/model_groupnorm.pt", map_location="cpu"))
+    encoder.load_state_dict(torch.load("models/model_groupnorm.pt", map_location="cpu")["state_dict"])
     encoder.to(device)
     encoder.eval()
 
@@ -166,10 +166,10 @@ def main():
         frames_train = torch.as_tensor(images[:, 2:43].reshape(-1, 130, 130))   # (41000, 130, 130), uint8
         decoder = Decoder(Latent_dim=Latent_dim, Action_dim=2, Tilt_dim=2).to(device)
         decoder = train_model(frames_train, torch.as_tensor(Z_train), decoder, background, num_epochs=20)
-        torch.save(decoder.state_dict(), "models/decoder_groupnorm.pt")
+        torch.save({"state_dict": decoder.state_dict(), "git_commit": git_commit()}, "models/decoder_groupnorm.pt")
     else:
         decoder = Decoder(Latent_dim=Latent_dim, Action_dim=2, Tilt_dim=2).to(device)
-        decoder.load_state_dict(torch.load("models/decoder_groupnorm.pt", map_location="cpu"))
+        decoder.load_state_dict(torch.load("models/decoder_groupnorm.pt", map_location="cpu")["state_dict"])
         decoder.to(device)
         decoder.eval()
 

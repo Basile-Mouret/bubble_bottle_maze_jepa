@@ -10,6 +10,8 @@ import numpy as np
 
 import matplotlib.pyplot as plt 
 
+import subprocess # for saving the commit hash with each model
+
 device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu2")  # the code can be run either on GPU(i.e. cuda) or CPU
 #device = torch.device( "cpu")
 print( torch.__version__)
@@ -216,6 +218,11 @@ def evaluate(model, loader):
         copy_err += ((z0[:, None] - z_target)**2).sum().item()
     return pred_err / copy_err
 
+def git_commit():
+    if subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"]).strip():
+        raise RuntimeError("uncommitted changes: commit before training")
+    return subprocess.check_output(["git", "rev-parse", "HEAD"]).decode().strip()
+
 def main():
 
     data = np.load("data/data.npz")
@@ -237,7 +244,7 @@ def main():
 
     print("training runs:", len(images), "| test runs:", len(test["images"]))
     _, losses = train_model(images, states, actions, compiled_model, num_epochs=250, batch_size=128, test_dataset=test_loader)
-    torch.save(model.state_dict(), "models/model_groupnorm.pt")
+    torch.save({"state_dict" : model.state_dict(), "git_commit" : git_commit()}, "models/model_groupnorm.pt")
     np.save("models/losses_groupnorm.npy", losses)
 
 if __name__ == "__main__":

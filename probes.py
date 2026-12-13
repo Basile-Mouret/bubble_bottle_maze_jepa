@@ -34,7 +34,7 @@ model_rand.eval()
 
 # trained model
 model = Encoder(Latent_dim=Latent_dim, Action_dim=2, Tilt_dim=2)
-model.load_state_dict(torch.load(sys.argv[1], map_location="cpu"))
+model.load_state_dict(torch.load(sys.argv[1], map_location="cpu")["state_dict"])
 model.to(device)
 model.eval()
 
