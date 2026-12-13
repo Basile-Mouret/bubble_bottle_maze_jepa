@@ -220,7 +220,7 @@ def load_checkpoint(model, path, code_files=("networks.py",)):
 
 def main():
     commit_hash = git_commit()
-    model_name = "model_embed_tilt"
+    model_name = "model_embed_action_bigger_pred"
     model_path = "models/" + model_name + ".pt"
     losses_path = "models/losses_" + model_name + ".npy"
     if os.path.isfile(model_path):
@@ -245,7 +245,7 @@ def main():
     # torchsummary
     # summary(model.cnn, (3, 130, 130), device=device.type)
     # summary(model.head, (256*2*2 + 32,), device=device.type)
-    # summary(model.predictor, (Latent_dim + 2,), device=device.type)
+    # summary(model.predictor, (Latent_dim + 16,), device=device.type)
 
     print("training runs:", len(images), "| test runs:", len(test["images"]))
     _, losses = train_model(

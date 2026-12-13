@@ -47,11 +47,18 @@ class Encoder(nn.Module):
             nn.ReLU(True),
             nn.Linear(256, self.Latent_dim),
         )
-
+        Action_embed_dim = 16
+        self.embed_action = nn.Sequential(
+            nn.Linear(Action_dim, 16), nn.ReLU(True), nn.Linear(16, Action_embed_dim)
+        )
         self.predictor = nn.Sequential(
-            nn.Linear(Latent_dim + Action_dim, 2 * Latent_dim),
+            nn.Linear(Latent_dim + Action_embed_dim, 128),
             nn.ReLU(True),
-            nn.Linear(2 * Latent_dim, Latent_dim),
+            nn.Linear(128, 128),
+            nn.ReLU(True),
+            nn.Linear(128, 64),
+            nn.ReLU(True),
+            nn.Linear(64, Latent_dim),
         )
 
     def encode(self, image, tilt):
@@ -60,12 +67,17 @@ class Encoder(nn.Module):
 
         return self.head(torch.cat((z_img, z_state), dim=1))
 
+    def step(self, z, action):
+        # one prediction step: z (..., Latent_dim), action (..., Action_dim)
+        z_a = self.embed_action(action)  # embedding of the action
+        return z + self.predictor(torch.cat((z, z_a), dim=-1))
+
     def forward(self, image, tilt, action, target_image, target_tilt):
-        z = self.encode(image, tilt)
-        z_pred = z + self.predictor(
-            torch.cat((z, action), dim=1)
-        )  # predicting the step, not the full state
-        z_target = self.encode(target_image, target_tilt)
+        z = self.encode(image, tilt)  # embedding of the state
+        z_pred = self.step(z, action)
+        z_target = self.encode(
+            target_image, target_tilt
+        )  # embedding of the target state
         return z, z_pred, z_target
 
     def rollout(self, frames, tilts, actions):
@@ -74,7 +86,7 @@ class Encoder(nn.Module):
         z = self.encode(stacks.flatten(0, 1), tilts.flatten(0, 1)).view(B, H + 1, -1)
         p, preds = z[:, 0], []
         for h in range(H):  # feed each prediction back in
-            p = p + self.predictor(torch.cat((p, actions[:, h]), dim=1))
+            p = self.step(p, actions[:, h])
             preds.append(p)
         return z[:, 0], torch.stack(preds, dim=1), z[:, 1:]
 
@@ -90,7 +102,7 @@ class Encoder(nn.Module):
         W = T - H  # 41 starting points per run
         p, preds = z[:, :W], []
         for h in range(H):  # all 41 rollouts of all runs at once
-            p = p + self.predictor(torch.cat((p, a[:, h : h + W]), dim=-1))
+            p = self.step(p, a[:, h : h + W])
             preds.append(p)
         targets = torch.stack([z[:, h + 1 : h + 1 + W] for h in range(H)], dim=2)
         return (
