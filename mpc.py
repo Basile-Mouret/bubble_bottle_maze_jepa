@@ -99,30 +99,46 @@ def plot_goal_dist():
     plt.show()
 
 
-def choose_action_mpc(model, start_em, goal_em):
-    # define n random action paths (3 actions per path)
-    # iterate (simulate in embedding) these n actions paths
+def choose_action_cem(
+    model,
+    start_em,
+    goal_em,
+    mean=None,
+    n_plans=1000,
+    n_elite=100,
+    n_iter=4,
+    n_actions=3,
+    hold=3,
+):
+    # define n_plans random action paths (with n_actions actions per path)
+    # iterate (simulate in embedding) these n_plans actions paths
     # measure the distance in embedding space to the goal embedding
-    # select the lowest one and apply the first action
+    # select the lowest 10% and compute their mean and std
+    # restart generating n_plans actions with the new mean and std
+    # do this n_iter times
 
-    # encode start
-    best_action = torch.rand(1, 2, device=device) * 2 - 1
-    best_dist = torch.norm(start_em - goal_em)
-
-    # create a 3*2 action matrix
-    for k in range(100):
-        action1 = torch.rand(1, 2, device=device) * 2 - 1
-        action2 = torch.rand(1, 2, device=device) * 2 - 1
-        action3 = torch.rand(1, 2, device=device) * 2 - 1
-        z1 = model.steps_hold(start_em, action1, 3)
-        z2 = model.steps_hold(z1, action2, 3)
-        z3 = model.steps_hold(z2, action3, 3)
-        dist = torch.norm(z3 - goal_em)
-        if dist < best_dist:
-            best_action = action1
-            best_dist = dist
-
-    return best_action.to("cpu")
+    if mean is None:
+        mean = torch.zeros(n_actions, 2, device=device)
+    std = torch.full((n_actions, 2), 0.5, device=device)
+    for _ in range(n_iter):
+        # sample n_plans action sequences around the current mean
+        actions = (
+            mean + std * torch.randn(n_plans, n_actions, 2, device=device)
+        ).clamp(-1, 1)
+        # imagine all of them at once
+        z = start_em.expand(n_plans, -1)
+        for i in range(n_actions):
+            z = model.steps_hold(z, actions[:, i], hold)
+        dist = torch.linalg.norm(z - goal_em, dim=1)  # (n_plans,)
+        # keep the best ones, refit the Gaussian to them
+        elite = actions[
+            dist.topk(n_elite, largest=False).indices
+        ]  # (n_elite, n_actions, 2)
+        mean, std = (
+            elite.mean(0),
+            elite.std(0) + 0.05,
+        )  # + 0.05: keep exploring a little
+    return mean  # (n_actions, 2): execute mean[0], keep the rest for the next step
 
 
 def CEM_loop():
@@ -162,12 +178,18 @@ def CEM_loop():
         current_embedding = encoder.encode(stack, tilt)
 
     # now let it run
+    action = None
     steps_taken = 0
     with torch.no_grad():
         while steps_taken < 300:
             # get action from CEM
-            action = choose_action_mpc(encoder, current_embedding, goal_embedding)
-            u = action[0].numpy()
+            action = choose_action_cem(
+                encoder, current_embedding, goal_embedding, mean=action
+            )
+            u = action[0].cpu().numpy()
+            action = torch.cat(
+                (action[1:], torch.zeros(1, 2, device=device))
+            )  # next plan starts from what comes next
             # apply action and hold for 3 frames
             for _ in range(3):  # hold the action 3 frames
                 for _ in range(5):  # 1 frame = 5 sim steps
@@ -181,17 +203,16 @@ def CEM_loop():
                 simu.state[3:5] / 0.1, dtype=torch.float32, device=device
             )[None]
             # get the new embedding
-            new = (
-                torch.as_tensor(simu.snapshot(), dtype=torch.float32, device=device)
-                / 255
-            )  # (130, 130)
-            stack = torch.cat(
-                (stack[:, 1:], new[None, None]), dim=1
-            )  # drop oldest, append newest
-            with torch.no_grad():
-                current_embedding = encoder.encode(stack, tilt)
+            current_embedding = encoder.encode(stack, tilt)
             steps_taken += 1
             print(steps_taken)
+
+            if (
+                np.linalg.norm(simu.state[1:3] - simu.maze.cell_center(end_cell_coords))
+                < simu.maze.goal_radius
+            ):
+                print("goal reached after", steps_taken, "steps")
+                break
     simu.animate()
 
 
