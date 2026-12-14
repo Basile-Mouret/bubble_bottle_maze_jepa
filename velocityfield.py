@@ -1,6 +1,8 @@
 from model import *
 from mpc import plot_goal_dist
 from sim import *
+import joblib
+import numpy as np
 
 # créer une fonction qui veut pour chaque position voir ou va etre le prochain état, et plot le vecteur vitesse (ou déplacement) sur le maze a la bonne position
 
@@ -73,14 +75,13 @@ def plot_embedded_velocity_map(tilt, nb_spawns_row, nb_spawns_col, action=(0.0, 
     plt.show()
 
 
-def plot_velocity_map(tilt, nb_spawns_row, nb_spawns_col, action=(0.0, 0.0)):
+def plot_velocity_map(tilt, nb_spawns_row, nb_spawns_col, action=(0.0, 0.0), step_holdout=8):
     # on spawn toutes les positions avec tilt 0 (pas dans un mur)
     # on encode chaque position
-    # on regarde si on est dans un mur en faisant un timestep avec tilt 0; normalement la fonction timestepping devrait nous sortir du mur si on est dans un mur
     # on prédit le prochain etat avec le tilt choisi
-    # on fait la différence dans l'espace latent entre l'état courant et l'état prédit
-    # on fait la pca et on garde les 2 premières dimensions
-    # on plot un vecteur à la position de départ avec la direction et la norme du vecteur vitesse
+    # on trouve les coordonnées de l'état prédit avec knn_coordinates
+    # on fait la diff entre les coordonnées de départ et les coordonnées prédites
+    # on plot le vecteur vitesse sur le maze a la bonne position
     model_path = "models/model_embed_action_bigger_pred.pt"
     
     Latent_dim = 32
@@ -119,30 +120,35 @@ def plot_velocity_map(tilt, nb_spawns_row, nb_spawns_col, action=(0.0, 0.0)):
             torch.tensor([tilt], dtype=torch.float32, device=device) / 0.1
         )  # same scaling as training
         with torch.no_grad():
-            embedding = encoder.encode(stack, tilt_tensor)        
-            next_embedding = encoder.step(embedding, torch.tensor([action], dtype=torch.float32, device=device))
+            embedding0 = encoder.encode(stack, tilt_tensor)  
+            next_embedding = embedding0
+            for _ in range(step_holdout):      
+                next_embedding = encoder.step(next_embedding, torch.tensor([action], dtype=torch.float32, device=device))
+
+        bundle = joblib.load("models/knn_coordinates.joblib")
+
+        # z_new peut être un tenseur PyTorch de forme (1, 32)
+        z_new = next_embedding.squeeze(0).detach().cpu().numpy()
+
+        z_scaled = bundle["z_scaler"].transform(z_new.reshape(1, -1))
+        coords_scaled = bundle["regressor"].predict(z_scaled)
+        next_row, next_col = bundle["c_scaler"].inverse_transform(coords_scaled)[0]
         
-        # compute the difference in latent space
-        velocity_vector = next_embedding - embedding
-        velocity_vectors.append(velocity_vector.squeeze(0))  # remove the batch dimension
-    
-    # on fait la PCA pour réduire à 2 dimensions
-    vectors = torch.stack(velocity_vectors)
-    vectors_centered = vectors - vectors.mean(dim=0)
-    _, _, Vh = torch.linalg.svd(vectors_centered, full_matrices=False)
-    velocity_vectors_2d = (vectors @ Vh[:2].T).detach().cpu().numpy()
-    velocity_vectors_norm = np.linalg.norm(velocity_vectors_2d, axis=1)
-    velocity_vectors_2d = velocity_vectors_2d / velocity_vectors_norm[:, np.newaxis]  * 4 # normalize the vectors for plotting / scale them for better visibility
+        velocity_vector = np.array([next_row - row, next_col - col])
+        velocity_vectors.append(velocity_vector)
+
+    velocity_vectors_norm = np.linalg.norm(velocity_vectors, axis=1)
+    velocity_vectors = velocity_vectors / velocity_vectors_norm[:, np.newaxis]  * 4 # normalize the vectors for plotting / scale them for better visibility
     
     Y = np.array([pos[0] for pos in start_pos])
-    V = velocity_vectors_2d[:, 1]
+    V = velocity_vectors[:, 1]
 
     height = simu.maze.layout.shape[0]
     Y_flipped = (height - 1) - Y
     
     q = plt.quiver([pos[1] for pos in start_pos], 
                 Y_flipped, 
-                velocity_vectors_2d[:, 0], 
+                velocity_vectors[:, 0], 
                 -V, 
                 velocity_vectors_norm, 
                 angles='xy', scale_units='xy', scale=1)
@@ -152,5 +158,5 @@ def plot_velocity_map(tilt, nb_spawns_row, nb_spawns_col, action=(0.0, 0.0)):
 
 
 
-""" if __name__ == "__main__":
-    plot_velocity_field((1,0), 100, 100, action=(0.0, 0.0)) """
+if __name__ == "__main__":
+    plot_velocity_map((1,0), 100, 100, action=(0.0, 0.0))
