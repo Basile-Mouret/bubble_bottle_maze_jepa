@@ -72,6 +72,12 @@ class Encoder(nn.Module):
         z_a = self.embed_action(action)  # embedding of the action
         return z + self.predictor(torch.cat((z, z_a), dim=-1))
 
+    def steps_hold(self, z, action, k):
+        # unroll k steps while keeping the same actions
+        for _ in range(k):
+            z = self.step(z, action)
+        return z
+
     def forward(self, image, tilt, action, target_image, target_tilt):
         z = self.encode(image, tilt)  # embedding of the state
         z_pred = self.step(z, action)

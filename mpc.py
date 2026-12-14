@@ -1,3 +1,5 @@
+from torch._numpy import dtype
+
 from model import *
 from sim import *
 # define the mpc for our jepa model
@@ -97,5 +99,122 @@ def plot_goal_dist():
     plt.show()
 
 
+def choose_action_cem(
+    model,
+    start_em,
+    goal_em,
+    mean=None,
+    n_plans=1000,
+    n_elite=100,
+    n_iter=4,
+    n_actions=3,
+    hold=3,
+):
+    # define n_plans random action paths (with n_actions actions per path)
+    # iterate (simulate in embedding) these n_plans actions paths
+    # measure the distance in embedding space to the goal embedding
+    # select the lowest 10% and compute their mean and std
+    # restart generating n_plans actions with the new mean and std
+    # do this n_iter times
+
+    if mean is None:
+        mean = torch.zeros(n_actions, 2, device=device)
+    std = torch.full((n_actions, 2), 0.5, device=device)
+    for _ in range(n_iter):
+        # sample n_plans action sequences around the current mean
+        actions = (
+            mean + std * torch.randn(n_plans, n_actions, 2, device=device)
+        ).clamp(-1, 1)
+        # imagine all of them at once
+        z = start_em.expand(n_plans, -1)
+        for i in range(n_actions):
+            z = model.steps_hold(z, actions[:, i], hold)
+        dist = torch.linalg.norm(z - goal_em, dim=1)  # (n_plans,)
+        # keep the best ones, refit the Gaussian to them
+        elite = actions[
+            dist.topk(n_elite, largest=False).indices
+        ]  # (n_elite, n_actions, 2)
+        mean, std = (
+            elite.mean(0),
+            elite.std(0) + 0.05,
+        )  # + 0.05: keep exploring a little
+    return mean  # (n_actions, 2): execute mean[0], keep the rest for the next step
+
+
+def CEM_loop():
+    # load model
+    model_path = "models/model_embed_action_bigger_pred.pt"
+    Latent_dim = 32
+    encoder = Encoder(Latent_dim=Latent_dim, Action_dim=2, Tilt_dim=2)
+    load_checkpoint(encoder, model_path)
+    encoder.to(device)
+    encoder.eval()
+
+    # initialize simulation
+    simu = simulation_loop(maze_seed=1)
+
+    # embed goal state
+    end_cell_coords = simu.maze.end
+    goal_state = [0, *simu.maze.cell_center(end_cell_coords), 0, 0, 0, 0, 0, 0]
+    simu.state = np.array(goal_state, dtype=float)
+
+    frame = torch.as_tensor(simu.snapshot(), dtype=torch.float32, device=device) / 255
+    stack = frame.expand(3, -1, -1)[None]  # (1, 3, 130, 130) copy the frame 3 times
+    tilt = (
+        torch.tensor([(0.0, 0.0)], dtype=torch.float32, device=device) / 0.1
+    )  # same scaling as training
+    with torch.no_grad():
+        goal_embedding = encoder.encode(stack, tilt)
+
+    # put the marble back to the starting position and get starting embedding
+    goal_state = [0, *simu.maze.cell_center(simu.maze.start), 0, 0, 0, 0, 0, 0]
+    simu.state = np.array(goal_state, dtype=float)
+    frame = torch.as_tensor(simu.snapshot(), dtype=torch.float32, device=device) / 255
+    stack = frame.expand(3, -1, -1)[None]  # (1, 3, 130, 130) copy the frame 3 times
+    tilt = (
+        torch.tensor([(0.0, 0.0)], dtype=torch.float32, device=device) / 0.1
+    )  # same scaling as training
+    with torch.no_grad():
+        current_embedding = encoder.encode(stack, tilt)
+
+    # now let it run
+    action = None
+    steps_taken = 0
+    with torch.no_grad():
+        while steps_taken < 300:
+            # get action from CEM
+            action = choose_action_cem(
+                encoder, current_embedding, goal_embedding, mean=action
+            )
+            u = action[0].cpu().numpy()
+            action = torch.cat(
+                (action[1:], torch.zeros(1, 2, device=device))
+            )  # next plan starts from what comes next
+            # apply action and hold for 3 frames
+            for _ in range(3):  # hold the action 3 frames
+                for _ in range(5):  # 1 frame = 5 sim steps
+                    simu.timestepping(u)
+                new = (
+                    torch.as_tensor(simu.snapshot(), dtype=torch.float32, device=device)
+                    / 255
+                )
+                stack = torch.cat((stack[:, 1:], new[None, None]), dim=1)
+            tilt = torch.as_tensor(
+                simu.state[3:5] / 0.1, dtype=torch.float32, device=device
+            )[None]
+            # get the new embedding
+            current_embedding = encoder.encode(stack, tilt)
+            steps_taken += 1
+            print(steps_taken)
+
+            if (
+                np.linalg.norm(simu.state[1:3] - simu.maze.cell_center(end_cell_coords))
+                < simu.maze.goal_radius
+            ):
+                print("goal reached after", steps_taken, "steps")
+                break
+    simu.animate()
+
+
 if __name__ == "__main__":
-    plot_goal_dist()
+    CEM_loop()
