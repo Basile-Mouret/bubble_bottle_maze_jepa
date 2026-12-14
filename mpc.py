@@ -1,3 +1,5 @@
+from torch._numpy import dtype
+
 from model import *
 from sim import *
 # define the mpc for our jepa model
@@ -97,5 +99,101 @@ def plot_goal_dist():
     plt.show()
 
 
+def choose_action_mpc(model, start_em, goal_em):
+    # define n random action paths (3 actions per path)
+    # iterate (simulate in embedding) these n actions paths
+    # measure the distance in embedding space to the goal embedding
+    # select the lowest one and apply the first action
+
+    # encode start
+    best_action = torch.rand(1, 2, device=device) * 2 - 1
+    best_dist = torch.norm(start_em - goal_em)
+
+    # create a 3*2 action matrix
+    for k in range(100):
+        action1 = torch.rand(1, 2, device=device) * 2 - 1
+        action2 = torch.rand(1, 2, device=device) * 2 - 1
+        action3 = torch.rand(1, 2, device=device) * 2 - 1
+        z1 = model.steps_hold(start_em, action1, 3)
+        z2 = model.steps_hold(z1, action2, 3)
+        z3 = model.steps_hold(z2, action3, 3)
+        dist = torch.norm(z3 - goal_em)
+        if dist < best_dist:
+            best_action = action1
+            best_dist = dist
+
+    return best_action.to("cpu")
+
+
+def CEM_loop():
+    # load model
+    model_path = "models/model_embed_action_bigger_pred.pt"
+    Latent_dim = 32
+    encoder = Encoder(Latent_dim=Latent_dim, Action_dim=2, Tilt_dim=2)
+    load_checkpoint(encoder, model_path)
+    encoder.to(device)
+    encoder.eval()
+
+    # initialize simulation
+    simu = simulation_loop(maze_seed=1)
+
+    # embed goal state
+    end_cell_coords = simu.maze.end
+    goal_state = [0, *simu.maze.cell_center(end_cell_coords), 0, 0, 0, 0, 0, 0]
+    simu.state = np.array(goal_state, dtype=float)
+
+    frame = torch.as_tensor(simu.snapshot(), dtype=torch.float32, device=device) / 255
+    stack = frame.expand(3, -1, -1)[None]  # (1, 3, 130, 130) copy the frame 3 times
+    tilt = (
+        torch.tensor([(0.0, 0.0)], dtype=torch.float32, device=device) / 0.1
+    )  # same scaling as training
+    with torch.no_grad():
+        goal_embedding = encoder.encode(stack, tilt)
+
+    # put the marble back to the starting position and get starting embedding
+    goal_state = [0, *simu.maze.cell_center(simu.maze.start), 0, 0, 0, 0, 0, 0]
+    simu.state = np.array(goal_state, dtype=float)
+    frame = torch.as_tensor(simu.snapshot(), dtype=torch.float32, device=device) / 255
+    stack = frame.expand(3, -1, -1)[None]  # (1, 3, 130, 130) copy the frame 3 times
+    tilt = (
+        torch.tensor([(0.0, 0.0)], dtype=torch.float32, device=device) / 0.1
+    )  # same scaling as training
+    with torch.no_grad():
+        current_embedding = encoder.encode(stack, tilt)
+
+    # now let it run
+    steps_taken = 0
+    with torch.no_grad():
+        while steps_taken < 300:
+            # get action from CEM
+            action = choose_action_mpc(encoder, current_embedding, goal_embedding)
+            u = action[0].numpy()
+            # apply action and hold for 3 frames
+            for _ in range(3):  # hold the action 3 frames
+                for _ in range(5):  # 1 frame = 5 sim steps
+                    simu.timestepping(u)
+                new = (
+                    torch.as_tensor(simu.snapshot(), dtype=torch.float32, device=device)
+                    / 255
+                )
+                stack = torch.cat((stack[:, 1:], new[None, None]), dim=1)
+            tilt = torch.as_tensor(
+                simu.state[3:5] / 0.1, dtype=torch.float32, device=device
+            )[None]
+            # get the new embedding
+            new = (
+                torch.as_tensor(simu.snapshot(), dtype=torch.float32, device=device)
+                / 255
+            )  # (130, 130)
+            stack = torch.cat(
+                (stack[:, 1:], new[None, None]), dim=1
+            )  # drop oldest, append newest
+            with torch.no_grad():
+                current_embedding = encoder.encode(stack, tilt)
+            steps_taken += 1
+            print(steps_taken)
+    simu.animate()
+
+
 if __name__ == "__main__":
-    plot_goal_dist()
+    CEM_loop()
