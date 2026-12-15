@@ -38,7 +38,7 @@ def plot_goal_dist(critic=None):
     # encoder state de départ : (0, x, y, 0,0, 0,0, 0,0)
     # plot (x,y) coloré by dist(z-z_goal)
 
-    model_path = "models/model_embed_action_bigger_pred.pt"
+    model_path = "models/encoder.pt"
 
     Latent_dim = 32
 
@@ -267,7 +267,7 @@ def eval_CEM(encoder, critic=None, dist=5, n_actions=3):
 
 
 if __name__ == "__main__":
-    model_path = "models/model_embed_action_bigger_pred.pt"
+    model_path = "models/encoder.pt"
     encoder = Encoder(Latent_dim=32, Action_dim=2, Tilt_dim=2)
     load_checkpoint(encoder, model_path)
     encoder.to(device)

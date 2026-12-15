@@ -66,7 +66,7 @@ def show_rollout(encoder, decoder, background, npz, run=0, steps=(0, 2, 4, 8, 16
     # imagine from stack 0 with the predictor and the real actions
     p, imagined = z[0:1], [z[0:1]]
     for h in range(max(steps)):
-        p = p + encoder.predictor(torch.cat((p, actions[h : h + 1]), dim=1))
+        p = encoder.step(p, actions[h : h + 1])
         imagined.append(p)
     imagined = torch.cat(imagined)  # (max(steps) + 1, Latent_dim)
 
@@ -103,7 +103,7 @@ def main():
     Latent_dim = 32
 
     encoder = Encoder(Latent_dim=Latent_dim, Action_dim=2, Tilt_dim=2)
-    load_checkpoint(encoder, "models/model_groupnorm.pt")
+    load_checkpoint(encoder, "models/encoder.pt")
     encoder.to(device)
     encoder.eval()
 
@@ -132,8 +132,11 @@ def main():
         .float()
     )
 
-    training = False
+    training = not os.path.isfile(
+        "models/decoder.pt"
+    )  # train only if there is no decoder yet
     if training:
+        commit_hash = git_commit()  # fails now rather than after training
         Z_train, S_train = encode(encoder, train, n_runs=None)
         frames_train = torch.as_tensor(
             images[:, 2:43].reshape(-1, 130, 130)
@@ -143,12 +146,12 @@ def main():
             frames_train, torch.as_tensor(Z_train), decoder, background, num_epochs=20
         )
         torch.save(
-            {"state_dict": decoder.state_dict(), "git_commit": git_commit()},
-            "models/decoder_groupnorm.pt",
+            {"state_dict": decoder.state_dict(), "git_commit": commit_hash},
+            "models/decoder.pt",
         )
     else:
         decoder = Decoder(Latent_dim=Latent_dim, Action_dim=2, Tilt_dim=2).to(device)
-        load_checkpoint(decoder, "models/decoder_groupnorm.pt")
+        load_checkpoint(decoder, "models/decoder.pt")
         decoder.to(device)
         decoder.eval()
 

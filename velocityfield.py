@@ -13,7 +13,7 @@ from sklearn.pipeline import make_pipeline
 
 
 def plot_embedded_velocity_map(tilt, nb_spawns_row, nb_spawns_col, action=(0.0, 0.0)):
-    model_path = "models/model_embed_action_bigger_pred.pt"
+    model_path = "models/encoder.pt"
 
     Latent_dim = 32
 
@@ -101,7 +101,7 @@ def plot_velocity_map(
     # on trouve les coordonnées de l'état prédit avec knn_coordinates
     # on fait la diff entre les coordonnées de départ et les coordonnées prédites
     # on plot le vecteur vitesse sur le maze a la bonne position
-    model_path = "models/model_embed_action_bigger_pred.pt"
+    model_path = "models/encoder.pt"
 
     Latent_dim = 32
 

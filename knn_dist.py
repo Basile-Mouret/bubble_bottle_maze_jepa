@@ -18,7 +18,7 @@ print("Loaded", train)
 test = np.load("data/test.npz")
 print("Loaded", test)
 
-encoder_path = "models/model_embed_action_bigger_pred.pt"
+encoder_path = "models/encoder.pt"
 model_path = "models/knn_coordinates.joblib"
 Latent_dim = 32
 

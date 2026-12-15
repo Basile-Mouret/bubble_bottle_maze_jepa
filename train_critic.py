@@ -76,7 +76,7 @@ def main():
     test = np.load("data/test.npz")
 
     encoder = Encoder(Latent_dim=32, Action_dim=2, Tilt_dim=2)
-    load_checkpoint(encoder, "models/model_embed_action_bigger_pred.pt")
+    load_checkpoint(encoder, "models/encoder.pt")
     encoder.to(device)
     encoder.eval()
 
