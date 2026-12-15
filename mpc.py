@@ -2,6 +2,7 @@ from torch._numpy import dtype
 
 from model import *
 from sim import *
+from networks import *
 # define the mpc for our jepa model
 
 # notes on mpc Brunton
@@ -29,7 +30,7 @@ from sim import *
 # comparer à une prédiction sans wm ou en utilsant l'embedding que pour
 
 
-def plot_goal_dist():
+def plot_goal_dist(critic=None):
     # modele
     # encoder goal_state
     # for x,y in plan
@@ -83,7 +84,15 @@ def plot_goal_dist():
             )  # same scaling as training
             with torch.no_grad():
                 embedding = encoder.encode(stack, tilt)
-            dist_to_goal.append(torch.norm(embedding - goal_embedding).to("cpu").item())
+
+            if critic is None:
+                dist = torch.linalg.norm(
+                    embedding - goal_embedding, dim=1
+                )  # (n_plans,)
+            else:
+                dist = critic.dist(embedding, goal_embedding)
+
+            dist_to_goal.append(dist.to("cpu").item())
             X.append(col)
             Y.append(row)
     print(dist_to_goal)
@@ -103,6 +112,7 @@ def choose_action_cem(
     model,
     start_em,
     goal_em,
+    critic=None,
     mean=None,
     n_plans=1000,
     n_elite=100,
@@ -129,7 +139,14 @@ def choose_action_cem(
         z = start_em.expand(n_plans, -1)
         for i in range(n_actions):
             z = model.steps_hold(z, actions[:, i], hold)
-        dist = torch.linalg.norm(z - goal_em, dim=1)  # (n_plans,)
+
+        if critic is None:
+            # on calcule la distance comme la norme entre les 2 embedding
+            # ne marche pas trop car on observe pas de bonne distance à plus de 2 - 3 cells.
+            dist = torch.linalg.norm(z - goal_em, dim=1)  # (n_plans,)
+        else:
+            dist = critic.dist(z, goal_em)
+
         # keep the best ones, refit the Gaussian to them
         elite = actions[
             dist.topk(n_elite, largest=False).indices
@@ -141,7 +158,7 @@ def choose_action_cem(
     return mean  # (n_actions, 2): execute mean[0], keep the rest for the next step
 
 
-def CEM_loop(encoder, starting_pos=None, show_anim=True, n_actions=3):
+def CEM_loop(encoder, critic=None, starting_pos=None, show_anim=True, n_actions=3):
     # initialize simulation
     simu = simulation_loop(maze_seed=1)
 
@@ -183,6 +200,7 @@ def CEM_loop(encoder, starting_pos=None, show_anim=True, n_actions=3):
                 encoder,
                 current_embedding,
                 goal_embedding,
+                critic=critic,
                 mean=action,
                 n_actions=n_actions,
             )
@@ -222,7 +240,7 @@ def CEM_loop(encoder, starting_pos=None, show_anim=True, n_actions=3):
     return solved
 
 
-def eval_CEM(encoder, dist=5, n_actions=3):
+def eval_CEM(encoder, critic=None, dist=5, n_actions=3):
     simu = simulation_loop(maze_seed=1)
     end_cell_coords = simu.maze.end
     # here we want to test the MPC by setting the marble at different distances from the goal. This makes it possible to evaluate it, by comparing to goal reached by random actions
@@ -237,6 +255,7 @@ def eval_CEM(encoder, dist=5, n_actions=3):
             solved_mazes.append(
                 CEM_loop(
                     encoder=encoder,
+                    critic=critic,
                     starting_pos=coord,
                     show_anim=False,
                     n_actions=n_actions,
@@ -244,16 +263,30 @@ def eval_CEM(encoder, dist=5, n_actions=3):
             )
 
     print(sum(solved_mazes), "/", len(solved_mazes))
+    return sum(solved_mazes), len(solved_mazes)
 
 
 if __name__ == "__main__":
     model_path = "models/model_embed_action_bigger_pred.pt"
-    Latent_dim = 32
-    encoder = Encoder(Latent_dim=Latent_dim, Action_dim=2, Tilt_dim=2)
+    encoder = Encoder(Latent_dim=32, Action_dim=2, Tilt_dim=2)
     load_checkpoint(encoder, model_path)
     encoder.to(device)
     encoder.eval()
 
+    critic_path = "models/critic.pt"
+    critic = Critic()
+    load_checkpoint(critic, critic_path)
+    critic.to(device)
+    critic.eval()
+    # plot_goal_dist(critic=critic)
+    # CEM_loop(encoder, critic=critic)
+
+    total_solved_mazes, total_mazes = 0, 0
     for dist in range(2, 15):
         print("dist =", dist)
-        eval_CEM(encoder=encoder, dist=dist, n_actions=8)
+        solved_mazes, sum_mazes = eval_CEM(
+            encoder=encoder, critic=critic, dist=dist, n_actions=8
+        )
+        total_solved_mazes += solved_mazes
+        total_mazes += sum_mazes
+        print(total_solved_mazes, "/", total_mazes)
