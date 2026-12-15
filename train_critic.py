@@ -69,6 +69,7 @@ def train_critic(Z, critic, num_epochs=100):
 
 
 def main():
+    commit = git_commit()
 
     train = np.load("data/data.npz")
     images, states, actions = train["images"], train["states"], train["actions"]
@@ -94,9 +95,9 @@ def main():
             Z.append(encoder.encode(stacks, t))
     Z = torch.stack(Z)  # (1000, 49, 32)
     critic = Critic().to(device)
-    critic, losses = train_critic(Z, critic)
+    critic, losses = train_critic(Z, critic, num_epochs=5000)
     torch.save(
-        {"state_dict": critic.state_dict(), "git_commit": git_commit()},
+        {"state_dict": critic.state_dict(), "git_commit": commit},
         "models/critic.pt",
     )
 
