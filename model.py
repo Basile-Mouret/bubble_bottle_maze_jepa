@@ -220,7 +220,7 @@ def load_checkpoint(model, path, code_files=("networks.py",)):
 
 def main():
     commit_hash = git_commit()
-    model_name = "model_embed_action_bigger_pred"
+    model_name = "encoder"
     model_path = "models/" + model_name + ".pt"
     losses_path = "models/losses_" + model_name + ".npy"
     if os.path.isfile(model_path):
