@@ -11,18 +11,19 @@ from sklearn.decomposition import PCA
 from sklearn.model_selection import train_test_split
 from sklearn.neighbors import KNeighborsRegressor
 from sklearn.metrics import r2_score
-
+from sklearn.pipeline import make_pipeline
 
 train = np.load("data/data.npz")
 print("Loaded", train)
 test = np.load("data/test.npz")
 print("Loaded", test)
 
-model_path = "models/model_embed_action_bigger_pred.pt"
+encoder_path = "models/model_embed_action_bigger_pred.pt"
+model_path = "models/knn_coordinates.joblib"
 Latent_dim = 32
 
 model = Encoder(Latent_dim=Latent_dim, Action_dim=2, Tilt_dim=2)
-load_checkpoint(model, model_path)
+load_checkpoint(model, encoder_path)
 model.to(device)
 model.eval()
 
@@ -55,31 +56,19 @@ C_test = S_test[:, 1:3]  # coordinates
 
 
 def knn(name, Z_train, C_train, Z_test, C_test):
-    Z_scaler = StandardScaler()
-    Z_scaler.fit(Z_train)
-    C_scaler = StandardScaler()
-    C_scaler.fit(C_train)
-    reg = KNeighborsRegressor(n_neighbors=10)
-    reg.fit(Z_scaler.transform(Z_train), C_scaler.transform(C_train))
-    model_path = Path("models") / f"knn_{name}.joblib"
-    model_path.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump(
-        {
-            "regressor": reg,
-            "z_scaler": Z_scaler,
-            "c_scaler": C_scaler,
-        },
-        model_path,
-    )
+
+    knn = make_pipeline(StandardScaler(), KNeighborsRegressor(n_neighbors=10))
+    knn.fit(Z_train, C_train)
+    joblib.dump(knn, model_path)
     print(f"Saved kNN model and scalers to {model_path}")
     print(
         f"{name:12s}",
         r2_score(
-            C_scaler.transform(C_test),
-            reg.predict(Z_scaler.transform(Z_test)),
+            C_test,
+            knn.predict(Z_test),
             multioutput="raw_values",
         ).round(3),
     )
-    
-    
+
+
 knn("coordinates", Z_train, C_train, Z_test, C_test)
