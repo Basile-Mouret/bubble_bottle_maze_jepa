@@ -3,6 +3,7 @@
 # nxn matrix where 0 empty and 1 is a wall
 # position
 import numpy as np
+from PIL import Image, ImageDraw, ImageFont
 import matplotlib.pyplot as plt
 from matplotlib.colors import to_rgb
 
@@ -94,6 +95,8 @@ class maze:
                     H[i + 1, j] = w[2 * k + 1] == 1
 
         # walls as line segments in cell units, (x, y) = (column, row), for physics
+        self.H = H
+        self.V = V
         self.walls = [((j, r), (j + 1, r)) for r, j in zip(*np.nonzero(H))]
         self.walls += [((c, i), (c, i + 1)) for i, c in zip(*np.nonzero(V))]
 
@@ -131,7 +134,7 @@ class maze:
         offset = (self.sim_resolution + self.wall_thickness) / 2 - 0.5
         return (i * self.sim_resolution + offset, j * self.sim_resolution + offset)
 
-    def render(self, marble_coords, render_scale=2, edge_softness=1.0):
+    def render(self, marble_coords, render_scale=2, edge_softness=1.0, BFS_dict=None):
         # RGB image at render_scale x the sim resolution
         # marble_coords: (row, col) of the marble center in sim pixels, floats allowed
         # edge_softness: width of the circles' fuzzy edge, in sim pixels
@@ -164,11 +167,52 @@ class maze:
                 img * (1 - alpha[..., None])
                 + np.array(to_rgb(color)) * alpha[..., None]
             )
+        if BFS_dict:
+            # BFS_dict: {(i, j) cell: distance}, each number is drawn in the center of its cell
+            text = Image.new("L", (img.shape[1], img.shape[0]))
+            draw = ImageDraw.Draw(text)
+            font = ImageFont.load_default(size=0.55 * self.sim_resolution * R)
+            for cell, dist in BFS_dict.items():
+                row, col = self.cell_center(cell)
+                xy = (col * R + (R - 1) / 2, row * R + (R - 1) / 2)
+                draw.text(xy, str(dist), fill=255, font=font, anchor="mm")
+            alpha = np.asarray(text)[..., None] / 255
+            img = img * (1 - alpha)  # black text
         return img
 
-    def show_maze(self, marble_coords, render_scale=2, edge_softness=1.0):
-        plt.imshow(self.render(marble_coords, render_scale, edge_softness))
+    def show_maze(
+        self, marble_coords, render_scale=2, edge_softness=1.0, BFS_dict=None
+    ):
+        plt.imshow(self.render(marble_coords, render_scale, edge_softness, BFS_dict))
         plt.show()
+
+    def get_dists_BFS(self, root):
+        queue = [root]
+        explored = {root: 0}
+        d = 0
+        while queue:
+            v = queue.pop(0)
+            d = explored[v] + 1
+            # no goal
+            # get all the next cells +-1 / walls
+            v_neighbors = []
+            # above
+            if not self.H[v[0], v[1]]:
+                v_neighbors.append((v[0] - 1, v[1]))
+            # below
+            if not self.H[v[0] + 1, v[1]]:
+                v_neighbors.append((v[0] + 1, v[1]))
+            # left
+            if not self.V[v[0], v[1]]:
+                v_neighbors.append((v[0], v[1] - 1))
+            # right
+            if not self.V[v[0], v[1] + 1]:
+                v_neighbors.append((v[0], v[1] + 1))
+            for w in v_neighbors:
+                if w not in explored:
+                    explored[w] = d
+                    queue.append(w)
+        return explored
 
 
 class simulation_loop:
@@ -372,13 +416,15 @@ def draw_circle(img, center, radius, value):
 
 def main():
     rng_action = np.random.default_rng(42)
-    sim = simulation_loop()
-    for _ in range(10):
-        u = rng_action.uniform(*sim.torque_limit, 2)
-        for _ in range(5):
-            for _ in range(5):
-                sim.timestepping(u)
-    sim.animate()
+    sim = simulation_loop(maze_seed=1)
+    bfs_dict = sim.maze.get_dists_BFS(sim.maze.end)
+    sim.maze.show_maze(sim.maze.start, BFS_dict=bfs_dict)
+    # for _ in range(10):
+    #     u = rng_action.uniform(*sim.torque_limit, 2)
+    #     for _ in range(5):
+    #         for _ in range(5):
+    #             sim.timestepping(u)
+    # sim.animate()
 
 
 if __name__ == "__main__":

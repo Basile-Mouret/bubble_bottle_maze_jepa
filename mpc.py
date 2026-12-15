@@ -141,15 +141,7 @@ def choose_action_cem(
     return mean  # (n_actions, 2): execute mean[0], keep the rest for the next step
 
 
-def CEM_loop():
-    # load model
-    model_path = "models/model_embed_action_bigger_pred.pt"
-    Latent_dim = 32
-    encoder = Encoder(Latent_dim=Latent_dim, Action_dim=2, Tilt_dim=2)
-    load_checkpoint(encoder, model_path)
-    encoder.to(device)
-    encoder.eval()
-
+def CEM_loop(encoder, starting_pos=None, show_anim=True, n_actions=3):
     # initialize simulation
     simu = simulation_loop(maze_seed=1)
 
@@ -166,9 +158,12 @@ def CEM_loop():
     with torch.no_grad():
         goal_embedding = encoder.encode(stack, tilt)
 
+    if not starting_pos:
+        starting_pos = simu.maze.start
     # put the marble back to the starting position and get starting embedding
-    goal_state = [0, *simu.maze.cell_center(simu.maze.start), 0, 0, 0, 0, 0, 0]
+    goal_state = [0, *simu.maze.cell_center(starting_pos), 0, 0, 0, 0, 0, 0]
     simu.state = np.array(goal_state, dtype=float)
+    simu.state_history = [simu.state.copy()]
     frame = torch.as_tensor(simu.snapshot(), dtype=torch.float32, device=device) / 255
     stack = frame.expand(3, -1, -1)[None]  # (1, 3, 130, 130) copy the frame 3 times
     tilt = (
@@ -180,11 +175,16 @@ def CEM_loop():
     # now let it run
     action = None
     steps_taken = 0
+    solved = False
     with torch.no_grad():
         while steps_taken < 300:
             # get action from CEM
             action = choose_action_cem(
-                encoder, current_embedding, goal_embedding, mean=action
+                encoder,
+                current_embedding,
+                goal_embedding,
+                mean=action,
+                n_actions=n_actions,
             )
             u = action[0].cpu().numpy()
             action = torch.cat(
@@ -205,16 +205,55 @@ def CEM_loop():
             # get the new embedding
             current_embedding = encoder.encode(stack, tilt)
             steps_taken += 1
-            print(steps_taken)
+            # print(steps_taken)
 
             if (
                 np.linalg.norm(simu.state[1:3] - simu.maze.cell_center(end_cell_coords))
                 < simu.maze.goal_radius
             ):
                 print("goal reached after", steps_taken, "steps")
+                solved = True
                 break
-    simu.animate()
+
+    if show_anim:
+        simu.animate()
+    if not solved:
+        print("goal not reached")
+    return solved
+
+
+def eval_CEM(encoder, dist=5, n_actions=3):
+    simu = simulation_loop(maze_seed=1)
+    end_cell_coords = simu.maze.end
+    # here we want to test the MPC by setting the marble at different distances from the goal. This makes it possible to evaluate it, by comparing to goal reached by random actions
+    # move the goal?? else we don't have a lot of cases
+    # for each cell in the 8x8 grid, find the distance to the goal using bfs
+    bfs_dict = simu.maze.get_dists_BFS(end_cell_coords)
+    starting_pos = []
+    solved_mazes = []
+    for coord in bfs_dict:
+        if bfs_dict[coord] == dist:
+            starting_pos.append(coord)
+            solved_mazes.append(
+                CEM_loop(
+                    encoder=encoder,
+                    starting_pos=coord,
+                    show_anim=False,
+                    n_actions=n_actions,
+                )
+            )
+
+    print(sum(solved_mazes), "/", len(solved_mazes))
 
 
 if __name__ == "__main__":
-    CEM_loop()
+    model_path = "models/model_embed_action_bigger_pred.pt"
+    Latent_dim = 32
+    encoder = Encoder(Latent_dim=Latent_dim, Action_dim=2, Tilt_dim=2)
+    load_checkpoint(encoder, model_path)
+    encoder.to(device)
+    encoder.eval()
+
+    for dist in range(2, 15):
+        print("dist =", dist)
+        eval_CEM(encoder=encoder, dist=dist, n_actions=8)

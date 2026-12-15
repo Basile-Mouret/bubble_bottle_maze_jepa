@@ -118,6 +118,23 @@ class Encoder(nn.Module):
         )  # (R, 41, d), (R, 41, 8, d), (R, 41, 8, d)
 
 
+# small siamese critic in order to estimate if two latents are far or neighbors
+# trained on frozen wm
+class Critic(nn.Module):
+    def __init__(self):
+        super(Critic, self).__init__()
+        self.phi = nn.Sequential(
+            nn.Linear(32, 256),
+            nn.ReLU(),
+            nn.Linear(256, 256),
+            nn.ReLU(),
+            nn.Linear(256, 64),
+        )
+
+    def dist(self, za, zb):
+        return (self.phi(za) - self.phi(zb)).pow(2).sum(-1).add(1e-6).sqrt()
+
+
 class Decoder(nn.Module):
     def __init__(self, Latent_dim=32, Action_dim=2, Tilt_dim=2):
         super(Decoder, self).__init__()
