@@ -3,7 +3,6 @@
 # nxn matrix where 0 empty and 1 is a wall
 # position
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
 import matplotlib.pyplot as plt
 from matplotlib.colors import to_rgb
 
@@ -134,9 +133,10 @@ class maze:
         offset = (self.sim_resolution + self.wall_thickness) / 2 - 0.5
         return (i * self.sim_resolution + offset, j * self.sim_resolution + offset)
 
-    def render(self, marble_coords, render_scale=2, edge_softness=1.0, BFS_dict=None):
+    def render(self, marble_coords=None, render_scale=2, edge_softness=1.0):
         # RGB image at render_scale x the sim resolution
-        # marble_coords: (row, col) of the marble center in sim pixels, floats allowed
+        # marble_coords: (row, col) of the marble center in sim pixels, floats allowed,
+        # None: no marble
         # edge_softness: width of the circles' fuzzy edge, in sim pixels
         # red values are spread out so the red channel alone separates everything,
         # with the largest gap around the marble
@@ -157,8 +157,9 @@ class maze:
         circles = [
             (self.cell_center(self.start), self.goal_radius, start_color),
             (self.cell_center(self.end), self.goal_radius, end_color),
-            (marble_coords, self.marble_radius, marble_color),
         ]
+        if marble_coords is not None:
+            circles.append((marble_coords, self.marble_radius, marble_color))
         for center, radius, color in circles:
             # center of sim pixel p is at render pixel p*R + (R-1)/2
             c = (center[0] * R + (R - 1) / 2, center[1] * R + (R - 1) / 2)
@@ -167,23 +168,29 @@ class maze:
                 img * (1 - alpha[..., None])
                 + np.array(to_rgb(color)) * alpha[..., None]
             )
-        if BFS_dict:
-            # BFS_dict: {(i, j) cell: distance}, each number is drawn in the center of its cell
-            text = Image.new("L", (img.shape[1], img.shape[0]))
-            draw = ImageDraw.Draw(text)
-            font = ImageFont.load_default(size=0.55 * self.sim_resolution * R)
-            for cell, dist in BFS_dict.items():
-                row, col = self.cell_center(cell)
-                xy = (col * R + (R - 1) / 2, row * R + (R - 1) / 2)
-                draw.text(xy, str(dist), fill=255, font=font, anchor="mm")
-            alpha = np.asarray(text)[..., None] / 255
-            img = img * (1 - alpha)  # black text
         return img
 
     def show_maze(
-        self, marble_coords, render_scale=2, edge_softness=1.0, BFS_dict=None
+        self,
+        marble_coords=None,
+        render_scale=2,
+        edge_softness=1.0,
+        BFS_dict=None,
+        save_path=None,
     ):
-        plt.imshow(self.render(marble_coords, render_scale, edge_softness, BFS_dict))
+        # BFS_dict: {(i, j) cell: distance}, drawn as one colored circle per cell
+        h, w = self.layout.shape
+        plt.imshow(
+            self.render(marble_coords, render_scale, edge_softness),
+            extent=(-0.5, w - 0.5, h - 0.5, -0.5),  # axes in sim pixels
+        )
+        if BFS_dict:
+            Y, X = zip(*[self.cell_center(cell) for cell in BFS_dict])
+            plt.scatter(X, Y, c=list(BFS_dict.values()), s=120, edgecolors="k")
+            plt.colorbar(label="BFS distance to goal (cells)")
+        plt.axis("off")
+        if save_path:
+            plt.savefig(save_path, dpi=150, bbox_inches="tight")
         plt.show()
 
     def get_dists_BFS(self, root):
@@ -357,6 +364,7 @@ class simulation_loop:
         timer.add_callback(on_timer)
         go_to(0)
         timer.start()
+        plt.axis("off")
         plt.show()
 
     def reset(self, rng_action):
@@ -418,7 +426,11 @@ def main():
     rng_action = np.random.default_rng(42)
     sim = simulation_loop(maze_seed=1)
     bfs_dict = sim.maze.get_dists_BFS(sim.maze.end)
-    sim.maze.show_maze(sim.maze.start, BFS_dict=bfs_dict)
+    sim.maze.show_maze(
+        render_scale=1,
+        BFS_dict=bfs_dict,
+        save_path="report/chapters/assets/dist_bfs.png",
+    )
     # for _ in range(10):
     #     u = rng_action.uniform(*sim.torque_limit, 2)
     #     for _ in range(5):

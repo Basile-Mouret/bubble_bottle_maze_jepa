@@ -99,9 +99,12 @@ def plot_goal_dist(critic=None):
 
     plt.imshow(background)  # image: x = column, y = row, origin top left
     plt.scatter(X, Y, c=dist_to_goal, s=120, edgecolors="k")
-    plt.colorbar(label="||z - z_goal||")
+    plt.colorbar(
+        label="||z - z_goal||" if critic is None else "critic distance to goal"
+    )
+    plt.axis("off")
     plt.savefig(
-        "notes/figures/dist_latent_embed_actions_bigger_pred.png",
+        "report/chapters/assets/dist_latent.png",
         dpi=150,
         bbox_inches="tight",
     )
@@ -278,15 +281,15 @@ if __name__ == "__main__":
     load_checkpoint(critic, critic_path)
     critic.to(device)
     critic.eval()
-    # plot_goal_dist(critic=critic)
+    plot_goal_dist()
     # CEM_loop(encoder, critic=critic)
 
-    total_solved_mazes, total_mazes = 0, 0
-    for dist in range(2, 15):
-        print("dist =", dist)
-        solved_mazes, sum_mazes = eval_CEM(
-            encoder=encoder, critic=critic, dist=dist, n_actions=8
-        )
-        total_solved_mazes += solved_mazes
-        total_mazes += sum_mazes
-        print(total_solved_mazes, "/", total_mazes)
+    # total_solved_mazes, total_mazes = 0, 0
+    # for dist in range(2, 15):
+    #     print("dist =", dist)
+    #     solved_mazes, sum_mazes = eval_CEM(
+    #         encoder=encoder, critic=critic, dist=dist, n_actions=8
+    #     )
+    #     total_solved_mazes += solved_mazes
+    #     total_mazes += sum_mazes
+    #     print(total_solved_mazes, "/", total_mazes)

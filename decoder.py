@@ -47,7 +47,15 @@ def train_model(images, embeddings, model, background, num_epochs=100):
 
 # claude  make the plots beautiful
 @torch.no_grad()
-def show_rollout(encoder, decoder, background, npz, run=0, steps=(0, 2, 4, 8, 16)):
+def show_rollout(
+    encoder,
+    decoder,
+    background,
+    npz,
+    run=0,
+    steps=(0, 2, 4, 8, 16),
+    fig_file_name="decoder_rollout",
+):
     # row 1: real frames of one run
     # row 2: decoded from the encoding of each frame (what the latent contains)
     # row 3: decoded from the imagined latent: start frame + actions only, no later frames
@@ -92,6 +100,7 @@ def show_rollout(encoder, decoder, background, npz, run=0, steps=(0, 2, 4, 8, 16
         ax.set_yticks([])
     fig.suptitle(f"test run {run}")
     fig.tight_layout()
+    plt.savefig("notes/figures/" + fig_file_name + ".png")
     plt.show()
 
 
@@ -155,9 +164,20 @@ def main():
         decoder.to(device)
         decoder.eval()
 
-        show_rollout(encoder, decoder, background, test, run=0)
-        show_rollout(encoder, decoder, background, test, run=5)
-        show_rollout(encoder, decoder, background, test, run=12)
+        show_rollout(
+            encoder, decoder, background, test, run=0, fig_file_name="decoder_rollout_0"
+        )
+        show_rollout(
+            encoder, decoder, background, test, run=5, fig_file_name="decoder_rollout_5"
+        )
+        show_rollout(
+            encoder,
+            decoder,
+            background,
+            test,
+            run=12,
+            fig_file_name="decoder_rollout_12",
+        )
 
 
 if __name__ == "__main__":
