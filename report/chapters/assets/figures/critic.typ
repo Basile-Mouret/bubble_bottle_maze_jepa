@@ -2,8 +2,8 @@
 
 // Critic : réseau siamois
 #let critic-d = (19.15, yB)   // nœud de distance (sortie)
-#let critic-module() = {
-  module((15.2, -3.35), (19.8, 0.0), orange, [Critic Module])
+#let critic-module(title: [Critic Module]) = {
+  module((15.2, -3.35), (19.8, 0.0), orange, title)
   inner-title((17.5, -0.32), [Siamese network], orange)
   let yc = yB
   let tl = (3, 3, 2)
@@ -23,7 +23,19 @@
   circle(d, radius: 0.28, fill: white, stroke: 0.9pt + orange)
   content(d, text(size: 9pt, $d$))
 }
-#let critic-fig = canvas(critic-module())
+
+// Figure seule : deux latents -> critic -> coût
+#let critic-fig = canvas({
+  critic-module(title: none)
+  for (y, label) in ((yB + 0.72, $hat(z)_(t+H)$), (yB - 0.72, $z_"goal"$)) {
+    feat((13.5, y), green)
+    content((13.2, y), anchor: "east", text(fill: green.darken(15%), size: 11pt, label))
+    arrow(green, (13.68, y), (16.42, y))
+  }
+  arrow(orange, (critic-d.at(0) + 0.28, yB), (20.9, yB))
+  module((20.9, yB - 0.55), (22.7, yB + 0.55), orange, none)
+  content((21.8, yB), text(size: 10.5pt, weight: "bold", fill: orange.darken(30%))[Cost])
+})
 
 #show: standalone
 #critic-fig

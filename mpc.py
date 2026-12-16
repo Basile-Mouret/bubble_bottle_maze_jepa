@@ -161,7 +161,9 @@ def choose_action_cem(
     return mean  # (n_actions, 2): execute mean[0], keep the rest for the next step
 
 
-def CEM_loop(encoder, critic=None, starting_pos=None, show_anim=True, n_actions=3):
+def CEM_loop(
+    encoder, critic=None, starting_pos=None, show_anim=True, n_actions=3, max_steps=100
+):
     # initialize simulation
     simu = simulation_loop(maze_seed=1)
 
@@ -197,7 +199,7 @@ def CEM_loop(encoder, critic=None, starting_pos=None, show_anim=True, n_actions=
     steps_taken = 0
     solved = False
     with torch.no_grad():
-        while steps_taken < 300:
+        while steps_taken < max_steps:
             # get action from CEM
             action = choose_action_cem(
                 encoder,
@@ -282,14 +284,15 @@ if __name__ == "__main__":
     critic.to(device)
     critic.eval()
     # plot_goal_dist()
-    CEM_loop(encoder, critic=critic)
+    # CEM_loop(encoder, critic=critic)
 
-    # total_solved_mazes, total_mazes = 0, 0
-    # for dist in range(2, 15):
-    #     print("dist =", dist)
-    #     solved_mazes, sum_mazes = eval_CEM(
-    #         encoder=encoder, critic=critic, dist=dist, n_actions=8
-    #     )
-    #     total_solved_mazes += solved_mazes
-    #     total_mazes += sum_mazes
-    #     print(total_solved_mazes, "/", total_mazes)
+    total_solved_mazes, total_mazes = 0, 0
+    for run in range(3):
+        for dist in range(1, 17):
+            print("dist =", dist)
+            solved_mazes, sum_mazes = eval_CEM(
+                encoder=encoder, critic=critic, dist=dist, n_actions=8
+            )
+            total_solved_mazes += solved_mazes
+            total_mazes += sum_mazes
+            print(total_solved_mazes, "/", total_mazes)

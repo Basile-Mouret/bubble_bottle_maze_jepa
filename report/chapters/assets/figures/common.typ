@@ -38,11 +38,13 @@
 #let arrow-label(pos, body, c) = content(pos, text(size: 8pt, fill: c.darken(30%), body))
 
 // ============================================================ Boîtes
-// Module : fond translucide, contour net, coins ronds, nom SOUS la boîte
+// Module : fond translucide, contour net, coins ronds, nom SOUS la boîte (none : pas de nom)
 #let module(a, b, c, title) = {
   rect(a, b, fill: soft(c), stroke: 1.3pt + c, radius: 0.28)
-  content(((a.at(0) + b.at(0)) / 2, a.at(1) - 0.36),
-    text(fill: c.darken(15%), weight: "bold", size: 10.5pt, title))
+  if title != none {
+    content(((a.at(0) + b.at(0)) / 2, a.at(1) - 0.36),
+      text(fill: c.darken(15%), weight: "bold", size: 10.5pt, title))
+  }
 }
 
 // Légende interne en haut d'un module
@@ -56,17 +58,30 @@
   }
 }
 
-// Grille de features 3x3
-#let feat(center, c, n: 3, s: 0.28) = {
+// Embedding : vecteur colonne de n cases
+#let feat(center, c, n: 4, s: 0.28) = {
   let (cx, cy) = center
-  let h = n * s / 2
   for i in range(n) {
-    for j in range(n) {
-      rect((cx - h + i * s, cy - h + j * s), (cx - h + (i + 1) * s, cy - h + (j + 1) * s),
-        fill: c.lighten(72%), stroke: 0.7pt + c)
-    }
+    let y = cy + (i - n / 2) * s
+    rect((cx - s / 2, y), (cx + s / 2, y + s), fill: c.lighten(72%), stroke: 0.7pt + c)
   }
 }
+
+// Latent : vecteur vert, symbole au-dessus, nom en dessous
+#let latent(center, label, name: none) = {
+  let (x, y) = center
+  feat(center, green, s: 0.34)
+  content((x, y + 1.0), text(fill: green.darken(15%), size: 11pt, label))
+  if name != none {
+    content((x, y - 0.98), text(fill: green.darken(15%), weight: "bold", size: 10.5pt, name))
+  }
+}
+
+// Dessine un module (coordonnées globales) décalé de (dx, dy)
+#let shifted(dx, dy, body) = draw.group({
+  draw.translate((dx, dy))
+  body
+})
 
 // ============================================================ Réseaux
 #let mlp-pt(center, layers, l, i, gap, spacing) = {

@@ -45,19 +45,20 @@ Thus, we decided to also use a separate MLP network to embed the tilt before mer
 
 #figure(
   image("assets/figures/perception.svg"),
-  caption:[Schematic or our perception module]
-)
+  caption:[Schematic of our perception module. The observation $o_t$ is a stack of three frames.]
+) <fig:perception>
+
 == Prediction
 
 Once the perception module translated the environment input into the world models embedding, we need a predictor that can output expected future embedding state from actions.
 This is where this architecture differentiates itself from generative models, that try to predict in the input space.
 Our predictor is a residual MLP with three hidden layers: it takes the current latent and the embedded action, and predicts the change in the latent, $hat(z)_(t+1) = hat(z)_t + f(hat(z)_t, a_t)$, starting from $hat(z)_t = z_t$. It is applied recurrently, each prediction being fed back as the next input in order to get longer prediction.
 
-// TODO adapt schematic to have input output and remove the "predictor module text when using the blocks alone"
 #figure(
   image("assets/figures/predictor.svg"),
-  caption:[Schematic or our perception module]
-)
+  caption:[Schematic of our predictor. The residual connection adds the predicted change to the current latent, and each prediction is fed back as the next input.]
+) <fig:predictor>
+
 == Training
 
 Because we are predicting in the embedding space, training gets a bit tricky.
@@ -175,11 +176,11 @@ There is several ways to handle uncertainty, like using a variational model, ens
 
 #figure(
   image("assets/decoder_rollout_12.png"),
-  caption:[decoder_rollout_1]
+  caption:[Run 12]
 )<rollout1>
 #figure(
   image("assets/decoder_rollout_5.png"),
-  caption:[decoder_rollout_2]
+  caption:[Run 5]
 )<rollout2>
 
 = The Actor
@@ -193,6 +194,11 @@ The main idea of MPC is using a swarm of random action, evolve them all using a 
 The first action of this sequence is then applied, and the loop start again.
 
 CEM is a method that helps speed up the research for good trajectories. Instead of only doing random swarms. It goes iteratively, starting with a random swarm, keeping the top runs, and computing their mean and standard deviation before relaunching a new swarm using the new mean and std values. Doing multiple passes (4 in our cases) and returning the last best action.
+
+#figure(
+  image("assets/figures/actor.svg"),
+  caption:[Schematic of our MPC loop. The predictor imagines the outcome of each candidate action sequence, and the cost module compares it to the goal embedding. CEM uses these costs to refine the candidates, then the first action $a_t$ of the final plan is applied.]
+) <fig:mpc>
 
 // explain CEM with a small preview of the marbles swarm if possible and fast to do. put the code in  visualization/view_swarm.py
 
@@ -226,6 +232,11 @@ This is an architecture LeCun's view wants to replace by regressive losses (like
  
  We train an MLP that takes the WM embedding of two different states, into a new latent where we can impose what we want, in our case to have the distances of the marble.
 
+#figure(
+  image("assets/figures/critic.svg"),
+  caption:[Schematic of our critic. The same MLP is applied to both latents, and the cost is the distance $d$ between the two outputs.]
+) <fig:critic>
+
 In order to train this network for distances in the maze without accessing the simulation coordinates, we use a contrastive loss.
 We know that in consecutive states the marble should be close, but between two random states, the marble is usually far away.
 The loss is thus build such that is keeps consecutive frames nearby and random pairs of embeddings should be mapped as far away as possible.
@@ -245,28 +256,32 @@ Again we compare this new embedding distance from our critic to the BFS result.
  
 //TODO explain why this should be done in the wm embedding directly (it shouldn't know about goals and costs)
 = Results
+
+Before the result here is an overview of the full architecture.
+
 #figure(
   image("assets/figures/architecture.svg"),
   caption:[Overview of our model]
 )
-//show full architecure:
-Perception module : CNN + MLP => MLP
-Prediction Module : ResNET RNN MLP
-Actor Module : MPC CEM
-Cost Module : Critic = Siamese
+
+In the end we used many different neural networks and algorithms for this model, it combines 4 different MLP's, a CNN and a Siamese network.
+This totals to about 0.71 million parameters in our latest model, of which 95% belong to the perception module and only 33k to the predictor.
+The critic adds another 91k.
 
 
+In order to evaluate our model, we made the marble start from every position of the board, with the same end goal and with a maximum of 300 steps.
+Over three evaluations of 60 starting cells, at 2 to 14 cells from the goal, the planner reaches the goal in 85.6% of the runs (50, 53 and 51 out of 60). Successful runs take 47 steps on average (median 44), which corresponds to 7.1 s of simulated time.
+We also let it run for every pair of corners as a start/goal. We had to adapt rendering as the model was trained with a fixed green and red circles.
 
- Failure analysis: WM fault or MPC?
+#figure(
+  image("assets/corner_runs.png", width: 100%),
+  caption: [Paths planned in latent space for every pair of corners (green: start, red: goal). 9 of the 12 runs reach the goal; the titles give the simulated time. The three failures were stopped after 45 s. The goal is given to the model only as an embedding: the start and goal circles are moved here for display, not in the images it receives.],
+) <fig:corner-runs>
 
-== Results
-say what we didn't incorporate from ylc view (like memory, hierarchical planning, etc.)
-present main results
-present lacunes : pas généralisé à n'importe quel maze, physique assez simple, pas de piege (trous).
-show some plot?? like of the latent space, see if its continuous for a single trajectory, use pca etc.
-== Limitations of our model
-- learned on a single maze, would be interresting to make it learn on more and see if it groks (generalizes the maze layout so it can "understand" it)
-- no hierarchy which could replace critic (as critic wouldn't work for general unseen mazes)
+Here it finished 9 out of 12 runs.
+It fails all the runs where the goal is in the top right.
+The paths taken are far from optimal and the marble can get stuck.
+
 - 
 
 //TODO Siamese What sharing the weights gives you:

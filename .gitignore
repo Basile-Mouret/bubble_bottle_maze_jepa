@@ -3,3 +3,4 @@
 /notes
 /__pycache__
 *.zip
+/visualization/__pycache__

@@ -1,4 +1,4 @@
-# GIF of 12 MPC runs in the same maze: every (start, goal) pair of the 4 corners
+# GIF and still figure of 12 MPC runs in the same maze: every (start, goal) pair of the 4 corners
 # run from the project root: uv run python -m visualization.corner_runs
 import itertools
 
@@ -10,6 +10,7 @@ MAX_STEPS = 300  # MPC steps, same limit as CEM_loop
 N_COLS, N_ROWS = 4, 3
 GAP = 12  # pixels between two mazes
 OUT = "report/chapters/assets/corner_runs.gif"
+OUT_STILL = "report/chapters/assets/corner_runs.png"
 
 
 def still_embedding(encoder, simu, cell):
@@ -87,6 +88,27 @@ def make_gif(runs):
     print("saved", OUT, f"({n_frames * 0.05:.1f} s)")
 
 
+def make_figure(runs):
+    # same grid as the GIF, with the whole path of each run
+    fig, axes = plt.subplots(N_ROWS, N_COLS, figsize=(8, 6.6), layout="constrained")
+    for ax, (start, goal, path, solved) in zip(axes.flat, runs):
+        m = simulation_loop(maze_seed=1).maze
+        m.start, m.end = start, goal  # only moves the drawn circles, not the walls
+        h, w = m.layout.shape
+        ax.imshow(m.render(render_scale=4), extent=(-0.5, w - 0.5, h - 0.5, -0.5))
+        rows, cols = np.array(path).T
+        ax.plot(cols, rows, color="#0a1e8c", lw=1.3)
+        ax.plot(cols[-1], rows[-1], "o", color="#0a1e8c", mec="white", mew=0.8, ms=6)
+        ax.set_title(
+            f"{(len(path) - 1) * 0.05:.1f} s" if solved else "not reached",
+            color="black" if solved else "#c82828",
+            fontsize=10,
+        )
+        ax.axis("off")
+    fig.savefig(OUT_STILL, dpi=300)
+    print("saved", OUT_STILL)
+
+
 def main():
     torch.manual_seed(0)
     encoder = Encoder(Latent_dim=32, Action_dim=2, Tilt_dim=2)
@@ -103,6 +125,7 @@ def main():
         print(start, "->", goal, "solved" if solved else "FAILED", (len(path) - 1) // 3)
         runs.append((start, goal, path, solved))
     make_gif(runs)
+    make_figure(runs)
 
 
 if __name__ == "__main__":
