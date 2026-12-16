@@ -291,7 +291,7 @@ if __name__ == "__main__":
         for dist in range(1, 17):
             print("dist =", dist)
             solved_mazes, sum_mazes = eval_CEM(
-                encoder=encoder, critic=critic, dist=dist, n_actions=8
+                encoder=encoder, critic=None, dist=dist, n_actions=8
             )
             total_solved_mazes += solved_mazes
             total_mazes += sum_mazes

@@ -211,7 +211,7 @@ norm(z_"pred" - z_"goal")
 $
 We hardcode $z_"goal"$ when initiating the control loop, by embedding the goal state : marble at the end position without speed and without any board tilt.
 This result in an intrinsic cost that the actor (here our MPC) will want to minimize.
-This didn't work so well, it isn't better than random actions as the embedding space's distance doesn't represent the distance in the maze correctly. This is because it doesn't only hold the position data, but also the rest of the world state like the board tilt and marble speed.
+This didn't work so well, it is only slightly better than random actions (see @tab:mpc-results) as the embedding space's distance doesn't represent the distance in the maze correctly. This is because it doesn't only hold the position data, but also the rest of the world state like the board tilt and marble speed.
 // Furthermore the distance $norm(z-z_"goal")$ doesn't have to accoun't for walls. Not sure about this sentence, the walls are taken into account by the wm right? but this distance is to general and takes much more into its behaviour than just the maze distance we want
 In order to compare our current cost to the "perfect" cost we ran Breadth First Search from the goal cell, to get the maze distances.
 Then we plotted the different costs when embedding a marble in the each cell center with no tilt and speed.
@@ -269,8 +269,28 @@ This totals to about 0.71 million parameters in our latest model, of which 95% b
 The critic adds another 91k.
 
 
-In order to evaluate our model, we made the marble start from every position of the board, with the same end goal and with a maximum of 300 steps.
-Over three evaluations of 60 starting cells, at 2 to 14 cells from the goal, the planner reaches the goal in 85.6% of the runs (50, 53 and 51 out of 60). Successful runs take 47 steps on average (median 44), which corresponds to 7.1 s of simulated time.
+In order to evaluate our model, we made the marble start from each of the 63 other cells of the board, with the same end goal and with a maximum of 100 steps (15 s of simulated time).
+We repeated this evaluation three times, as CEM samples random actions.
+The planner reaches the goal in 82.5% of the runs (53, 52 and 51 out of 63). Successful runs take 39 steps on average (median 36), which corresponds to 5.9 s of simulated time.
+As a comparison, we ran the same evaluation with the distance in the world model latent as the cost, and with random actions. The results by starting distance are given in @tab:mpc-results.
+
+#figure(
+  table(
+    columns: 5,
+    align: (left, center, center, center, center),
+    table.header([*Distance to* \ *goal (cells)*], [*Random actions*], [*Latent distance*], [*Critic*], [*Mean steps* \ *(critic)*]),
+    [1 to 5], [23%], [64%], [*85%*], [22.9],
+    [6 to 9], [4%], [8%], [*90%*], [41.1],
+    [10 to 16], [4%], [0%], [*76%*], [43.8],
+    [*All*], [7.1%], [13.8%], [*82.5%*], [39.1],
+  ),
+  caption: [Success rate within 100 steps from all 63 starting cells, by distance to the goal (shortest path in the maze, computed with BFS). The two planners were evaluated 3 times (189 runs each), the random actions 10 times (630 runs). The mean number of steps only includes the successful runs.],
+) <tab:mpc-results>
+
+With the latent distance, the planner only works close to the goal: it never succeeds from 10 cells or more. The world model is the same in both cases, so the improvement comes from the critic alone.
+
+With the critic, the success rate doesn't simply drop with the distance, the starting position matters more: 42 of the 63 cells succeed in all three evaluations, while 3 cells fail every time.
+
 We also let it run for every pair of corners as a start/goal. We had to adapt rendering as the model was trained with a fixed green and red circles.
 
 #figure(
