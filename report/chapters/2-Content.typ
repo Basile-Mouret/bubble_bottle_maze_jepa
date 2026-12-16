@@ -155,19 +155,30 @@ This is consistent with Saxe et al.@saxe_random_nodate , who show that convoluti
 //TODO decoder
 In order to look at the world model we can train a decoder from the latent space.
 A last thing we can do to check on the embedding is to create a decoder, that shows us how the predictor behaves using images.
-// thre rows, one is the true image, second is the encoed + decoded true state and the third is the predicted + decoded state
+
+The decoder is a simple MLP that takes the latent and outputs an image. It is trained using the same data as the world model, but with a loss on the image space.
+
+In @rollout1 and @rollout2 we show, using the decoder, the predicted output for 2 given runs, after forwarding the initial state through the predictor for 2, 4, 8 and 16 frames.
+The first row shows the true image, the second row is the encoded and decoded true image, and the third row is the predicted and decoded image.
+
+In @rollout1 we can see that the model predicts well until the end of the run, while in @rollout2 we can see that the model is unsure about the marble position and predicts a superposition of two states above and below a wall.
+This is a great example of how the world model can represent uncertainty, and how this uncertainty can pose problems for long-term predictions.
+
+There is several ways to handle uncertainty, like using a variational model, ensemble voting, or stopping the prediction when the entropy is over a threshold. These approaches were not implemented in our model, but could be interesting to explore in the future.
+
+// three rows, one is the true image, second is the encoded + decoded true state and the third is the predicted + decoded state
 // figure 2 shows good prediction until the end
 // figure 3 shows a superposition of two states above and below a wall. this shows the wm is unsure about the marble position
 // devellop on fixes for handeling uncertainty (variational, ensemble voting, stop prediction when the entropy is over a threshold)
 
 #figure(
-   image("assets/decoder_rollout_12.png"),
-   caption:[test]
-)
+  image("assets/decoder_rollout_12.png"),
+  caption:[decoder_rollout_1]
+)<rollout1>
 #figure(
-   image("assets/decoder_rollout_5.png"),
-   caption:[test]
-)
+  image("assets/decoder_rollout_5.png"),
+  caption:[decoder_rollout_2]
+)<rollout2>
 
 = The Actor
 
