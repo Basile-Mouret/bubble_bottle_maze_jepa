@@ -44,7 +44,10 @@ This didn't result in good tilt predictions (see results for the methodology).
 Thus, we decided to also use a separate MLP network to embed the tilt before merging both the tilt and the image encoders output into the final embedding of the current state.
 
 //TODO perception module figure
-
+#figure(
+  image("assets/figures/perception.svg"),
+  caption:[Perception Module ]
+)
 == Prediction
 
 Once the perception module translated the environment input into the world models embedding, we need a predictor that can output expected future embedding state from actions.
@@ -176,7 +179,7 @@ This is a classical method for closed loop control task.
 The main idea of MPC is using a swarm of random action, evolve them all using a world model (a simulation for example), and pick the sequence that ends up lowering a specific cost function at the end.
 The first action of this sequence is then applied, and the loop start again.
 
-CEM is a method that helps speed up the research for good trajectories. Instead of only doing random swarms. It goes iterativelly, starting with a random swarm, keeping the top runs, and computing their mean and standard deviation before relaunching a new swarm using the new mean and std values. Doing multiple passes (4 in our cases)
+CEM is a method that helps speed up the research for good trajectories. Instead of only doing random swarms. It goes iterativelly, starting with a random swarm, keeping the top runs, and computing their mean and standard deviation before relaunching a new swarm using the new mean and std values. Doing multiple passes (4 in our cases) and returning the last mean actions 
 
 // explain CEM with a small preview of the marbles swarm if possible and fast to do. put the code in  visualization/view_swarm.py
 
