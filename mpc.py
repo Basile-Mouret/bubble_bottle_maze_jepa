@@ -281,8 +281,8 @@ if __name__ == "__main__":
     load_checkpoint(critic, critic_path)
     critic.to(device)
     critic.eval()
-    plot_goal_dist()
-    # CEM_loop(encoder, critic=critic)
+    # plot_goal_dist()
+    CEM_loop(encoder, critic=critic)
 
     # total_solved_mazes, total_mazes = 0, 0
     # for dist in range(2, 15):

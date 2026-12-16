@@ -43,10 +43,9 @@ For the tilt of the board, our model receives the tuple $(theta, phi)$ directly,
 This didn't result in good tilt predictions (see results for the methodology).
 Thus, we decided to also use a separate MLP network to embed the tilt before merging both the tilt and the image encoders output into the final embedding of the current state.
 
-//TODO perception module figure
 #figure(
   image("assets/figures/perception.svg"),
-  caption:[Perception Module ]
+  caption:[Schematic or our perception module]
 )
 == Prediction
 
@@ -54,8 +53,11 @@ Once the perception module translated the environment input into the world model
 This is where this architecture differentiates itself from generative models, that try to predict in the input space.
 Our predictor is a residual MLP with three hidden layers: it takes the current latent and the embedded action, and predicts the change in the latent, $hat(z)_(t+1) = hat(z)_t + f(hat(z)_t, a_t)$, starting from $hat(z)_t = z_t$. It is applied recurrently, each prediction being fed back as the next input in order to get longer prediction.
 
-// TODO prediction module figure
-
+// TODO adapt schematic to have input output and remove the "predictor module text when using the blocks alone"
+#figure(
+  image("assets/figures/predictor.svg"),
+  caption:[Schematic or our perception module]
+)
 == Training
 
 Because we are predicting in the embedding space, training gets a bit tricky.
@@ -179,40 +181,63 @@ This is a classical method for closed loop control task.
 The main idea of MPC is using a swarm of random action, evolve them all using a world model (a simulation for example), and pick the sequence that ends up lowering a specific cost function at the end.
 The first action of this sequence is then applied, and the loop start again.
 
-CEM is a method that helps speed up the research for good trajectories. Instead of only doing random swarms. It goes iterativelly, starting with a random swarm, keeping the top runs, and computing their mean and standard deviation before relaunching a new swarm using the new mean and std values. Doing multiple passes (4 in our cases) and returning the last mean actions 
+CEM is a method that helps speed up the research for good trajectories. Instead of only doing random swarms. It goes iteratively, starting with a random swarm, keeping the top runs, and computing their mean and standard deviation before relaunching a new swarm using the new mean and std values. Doing multiple passes (4 in our cases) and returning the last best action.
 
 // explain CEM with a small preview of the marbles swarm if possible and fast to do. put the code in  visualization/view_swarm.py
 
-In order to evaluate the different states, we started by using the embedding distance. // I need to explain somewhere that we have acces to the embedding of the goal state
+
+== The Cost and the Critic
+
+In order to evaluate the different states, we started by using the distance in the world model latent.
+$
+norm(z_"pred" - z_"goal")
+$
+We hardcode $z_"goal"$ when initiating the control loop, by embedding the goal state : marble at the end position without speed and without any board tilt.
+This result in an intrinsic cost that the actor (here our MPC) will want to minimize.
 This didn't work so well, it isn't better than random actions as the embedding space's distance doesn't represent the distance in the maze correctly. This is because it doesn't only hold the position data, but also the rest of the world state like the board tilt and marble speed.
 // Furthermore the distance $norm(z-z_"goal")$ doesn't have to accoun't for walls. Not sure about this sentence, the walls are taken into account by the wm right? but this distance is to general and takes much more into its behaviour than just the maze distance we want
+In order to compare our current cost to the "perfect" cost we ran Breadth First Search from the goal cell, to get the maze distances.
+Then we plotted the different costs when embedding a marble in the each cell center with no tilt and speed.
 
-So two embedding that are close in embedding could have marbles positions that are far away.
-// show the distance computed using the greedy search alg (color it, don't use the number, so we can compare with the latent colors)
-
-== The Critic
- A solution to this is actually to use a precursor to the JEPA architecture, the siamese network with a contrastive loss. This is an architecture LeCun's view wants to replace by regressive losses (like VICReg and SIGReg) as it doesn't scale well. In our case we apply it to a small latent space, so we don't need scale.
-
- // Why not in the wm? bc its should be as general as possible and not target our goal task. The wm should only encode the world's dynamic independent of any task, like a simulation. The critic role is then to help the actor by evaluating states, here measuring distances in the maze.
- 
- We train an mlp that takes the wm embedding of two states, into a new latent where we can impose what we want, in our case to have the distances of the marble.
- But how do we train it without the acces to the marble possition : we use contrastive learning. We know that in consecutive states the marble should be close. But between two random states, the marble is usually far away.
- The loss is thus build such that is keeps consecutive frames neirby and random pairs of embeddings should be mapped as far away as possible.
- 
- // show siamese critic distances
- We can now see that it learned the distance map on the maze.
- 
- Now our model works and solves ... positions, in less than 100 steps.
- => look at where it blocks, see if it is the wm hallucinating going through the wall or if it is the planner
- #grid(
-   columns:3,
-   image("assets/dist_latent.png"),
-   image("assets/dist_critic.png"),
+#figure(
+ grid(
+   columns:2,
    image("assets/dist_bfs.png"),
+   image("assets/dist_latent.png"),
+ ),
+ caption:[Comparing a perfect BFS search on the maze and our intrinsic cost]
  )
 
-= Results
+ We can clearly see that after 3 cells, this cost is really bad and doesn't reflect the maze geometry well. Still the embedding understand walls and this could be used with for example with hierarchical planners that predict further by setting subgoals.
 
+A solution to this is to use a critic model, in our case a Siamese network, which is actually a precursor to the JEPA architecture.
+This is an architecture LeCun's view wants to replace by regressive losses (like VICReg and SIGReg) as it doesn't scale well. In our case we apply it to a small latent space, so we don't need scale.
+ 
+ We train an MLP that takes the WM embedding of two different states, into a new latent where we can impose what we want, in our case to have the distances of the marble.
+
+In order to train this network for distances in the maze without accessing the simulation coordinates, we use a contrastive loss.
+We know that in consecutive states the marble should be close, but between two random states, the marble is usually far away.
+The loss is thus build such that is keeps consecutive frames nearby and random pairs of embeddings should be mapped as far away as possible.
+Again we compare this new embedding distance from our critic to the BFS result.
+
+#figure(
+ grid(
+   columns:2,
+   image("assets/dist_bfs.png"),
+   image("assets/dist_critic.png"),
+ ),
+   caption:[Comparing a perfect BFS search on the maze and our critic cost]
+)
+ 
+ // show siamese critic distances
+ We can see that it learned the distance map on the maze pretty well.
+ 
+//TODO explain why this should be done in the wm embedding directly (it shouldn't know about goals and costs)
+= Results
+#figure(
+  image("assets/figures/architecture.svg"),
+  caption:[Overview of our model]
+)
 //show full architecure:
 Perception module : CNN + MLP => MLP
 Prediction Module : ResNET RNN MLP
