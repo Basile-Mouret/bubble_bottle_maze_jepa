@@ -47,6 +47,7 @@
 #counter(heading).update(0)
 #show link: set text(fill: blue)
 
+#set figure(placement: auto)
 #include "chapters/1-Introduction.typ"
 #include "chapters/2-Content.typ"
 #include "chapters/3-Conclusion.typ"

@@ -16,7 +16,7 @@
 
 #smallcaps(text("Project Report", size: 1.8em, weight: "bold"))\
 #v(0.5fr)
-#smallcaps(text("Solving a Marble Maze using the Jepa Architecture", size: 2em, weight: "bold"))
+#smallcaps(text("Solving a Marble Maze using the JEPA Architecture", size: 2em, weight: "bold"))
 
 #v(3fr)
 #align(center)[
@@ -28,7 +28,7 @@
 
 #smallcaps(text("Artus Lacroix, Basile Mouret and Malo Chaumard", size: 1.2em, weight: "bold"))
 
-#smallcaps(text("October 2026", size: 1.2em))
+#smallcaps(text("December 2026", size: 1.2em))
 
 #v(0.5fr)
 
