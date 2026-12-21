@@ -14,7 +14,7 @@ Finally training on multiple mazes would have shown if the model can learn to re
 All in all, this project made us discover a new deep learning paradigm, which differs a lot from the generative models that currently dominate the field.
 
 
-#heading(numbering: none)[Use of AI],
+#heading(numbering: none)[Use of AI]
 
 We used Claude Opus 5.5 (Anthropic) throughout this project.
 We used both Claude Code and Claude Web mainly for discussions about the project, for debugging and code review.

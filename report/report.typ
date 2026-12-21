@@ -34,6 +34,16 @@
 )
 #show math.equation: set text(font: "New Computer Modern Math")
 
+// --------------------code blocks --------------------
+#import "@preview/catppuccin:1.1.0": flavors, set-code-theme
+#let ctp = flavors.latte
+
+#show: set-code-theme.with(ctp)
+#show raw.where(block: true): it => block(
+  fill: ctp.colors.base.rgb,
+  inset: 10pt, radius: 6pt, width: 100%, breakable: false,
+  text(fill: ctp.colors.text.rgb, it),
+)
 
 // ------------------- front matter -------------------
 

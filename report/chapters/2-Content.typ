@@ -4,7 +4,7 @@
 
 The first step of this project was to define the environment and the interactions with our model.
 We decided to use a simple 2D maze that can be tilted to make a marble move, much inspired by the setup in @bi_sample-efficient_2023, but without any trick holes and much smaller.
-The reasons for not using a predefined Gymnasium environment is that we wanted something 2D with a relatively simple geometry (so that we can probe the latent space for what the model learned) but that still incorporates complex physics.
+The reason for not using a predefined Gymnasium environment is that we wanted something 2D with a relatively simple geometry (so that we can probe the latent space for what the model learned) but that still incorporates complex physics.
 Furthermore, coding such a small physics environment is fun and doesn't take too much time.
 The downsides are mainly that the simulation isn't vectorized and that we don't have a standard interface.
 
@@ -26,31 +26,36 @@ By introducing small angles($plus.minus 0.1 "rad"$) and a torque limit we are pr
 
 In order to place us in a similar case as the paper we imposed some rules on what information we can use from the simulation.
 The only inputs the model gets from the simulation are the images of the board viewed from the top and the current board angles.
-It should never have access to the marble's state directly, it is expected to learn it by himself through the images of the board.
+It should never have access to the marble's state directly, it is expected to learn it by itself through the images of the board.
 However, it has access to the tilt of the board, primarily because it cannot be deducted from the image, and because the tilt could be perceived by the robots own joints (his state).
 Finally we also need the goal embedding, in order to get the objective for the planner. In practice this could come from a hierarchical planner, or in a multimodal model from another perception module than the image one.
 In our case however, we are going to place the marble at the end of the maze, without speed and no tilt on the board, and use its embedding as the goal to reach.
 
 = The World Model
 
-In this section we only present the architecture of the first part of the model, the world model part. A first part consists of defining the perception module. Its goal is to define a translation layer (one way) from input that can be perceived to the world model's embedding. The second part is the world model module strictly speaking, it is a predictor model that predicts future embeddings from the current state embedding and the actions taken.
+In this section we only present the architecture of the first part, the world model, composed of the perception and the predictor modules.
+The perception module's goal is to define a translation layer (one way) from the input to the world model's embedding.
+The second part is the world model module strictly speaking, that predicts future embeddings from the current state embedding and the actions taken.
 
 == Perception
 
-The information our model perceives from the environment first passes through an encoder. Its job is to compress the information, discarding the noise. We have two sources of information to embed: the image and the robot's state (the current tilt). 
+The information our model perceives from the environment first passes through an encoder.
+Its job is to compress the information, discarding the noise.
+We have two sources of information to embed: the image and the robot's state (the current tilt). 
 
-For the image we chose to use a convolutional neural network. This was the natural choice for us, as it keeps local features which is really important for images.
+For the image we chose to use a convolutional neural network.
+This was the natural choice for us, as it keeps local features which is really important for images.
 Because a single image can't show the marble's speed, we also included the two previous frames, acting like the short-term memory module in LeCun's system (see @fig:lecun-architecture).
 
 For the tilt of the board, our model receives the tuple $(theta, phi)$ directly, which is a bit idealized as it doesn't include any measurement error.
 Our first model directly combined the image embedding from the CNN and the tilt values into the world model latent space, through a small MLP.
 This resulted in good tilt predictions but it was bad on position.
-Once we moved from `BatchNorm` to `GroupNorm` it got better on the predicting the marble position, but worsen on the tilt of the board.
+Once we moved from `BatchNorm` to `GroupNorm` it got better on predicting the marble position, but worse on the board's tilt.
 Thus, we decided to also use a separate MLP network to embed the tilt before merging both the tilt and the image encoders output into the final embedding of the current state.
 
 #figure(
   image("assets/figures/perception.svg"),
-  caption:[Schematic of our perception module. The observation $o_t$ is a stack of three frames.]
+  caption:[Schematic of our perception module]
 ) <fig:perception>
 
 == Prediction
@@ -61,12 +66,10 @@ Our predictor is a residual MLP with three hidden layers: it takes the current l
 
 #figure(
   image("assets/figures/predictor.svg"),
-  caption:[Schematic of our predictor. The residual connection adds the predicted change to the current latent, and each prediction is fed back as the next input.]
+  caption:[Schematic of our predictor]
 ) <fig:predictor>
 
 == Data
-
-
 
 Now before starting to train our model, we needed to capture the necessary data.
 The world model doesn't interact with the world itself, so we can use an offline dataset of the simulation.
@@ -87,7 +90,7 @@ This phenomenon is called collapse, and multiple methods have been developed to 
 One way of doing this is through contrastive learning, such that the embedding keeps similar inputs close in the latent space and dissimilar inputs far away.
 This method is used for example in Siamese networks, but it doesn't scale well.
 The most promising methods in terms of scaling use losses that impose a certain behavior of the embedding distribution.
-For example, VICReg @bardes_vicreg_2021, which is the one we chose to use, imposes the embedding distribution to fulfill three statistical properties : the variance, the invariance and the covariance terms.
+For example, VICReg @bardes_vicreg_2021, which is the one we chose to use, combines a prediction error, the invariance term, with constraints on the embedding distribution, the variance and the covariance terms.
 
 The intuition behind these is given in the paper @bardes_vicreg_2021 as:
 - *Invariance*: the mean square distance between the embedding vectors.
@@ -99,7 +102,6 @@ This is quite simple to implement in PyTorch:
 //TODO better code blocks, rounded + dark gray bg
 
 ```python
-
 def vicreg_loss(Zp, Zt, lam=25.0, mu=25.0, nu=1.0, gamma=1.0, eps=1e-4):
     n, d = Zp.shape
     # variance
@@ -153,25 +155,30 @@ So technically our JEPA model wasn't trained using the marble state information,
   caption: [Prediction error (lower is better) and kNN probe scores ($k = 10$, higher is better) on the test set, with the best value of each row in bold. Probe scores are averaged over the two board axes. Each model was trained once, for 500 epochs (BatchNorm) or 250 epochs (others). The random encoder is an untrained network with the tilt embedding. #super[1] 0.383 after recalibrating the BatchNorm statistics.],
 ) <tab:results>
 
-The first model encoded the tilt well but the position poorly. Replacing BatchNorm with GroupNorm fixed the position, but the tilt was then less well encoded. We therefore added a small encoder for the tilt before merging it with the output of the CNN. The final model, which also embeds the action and has a larger predictor, recovers part of the tilt information. Position is encoded very well, tilt moderately, and velocity remains weak.
+The first model encoded the tilt well but the position poorly.
+Replacing BatchNorm with GroupNorm fixed the position, but the tilt was then less well encoded. We therefore added a small encoder for the tilt before merging it with the output of the CNN.
+The final model, which also embeds the action and has a larger predictor, recovers part of the tilt information.
+Position is encoded very well, tilt moderately, and velocity remains weak.
 
 An interesting observation here is that an untrained randomly generated encoder can predict position well reaching $R^2 = 0.84$.
-This is consistent with Saxe et al.@saxe_random_nodate , who show that convolutional architectures can extract useful features with random weights. Our setting makes it easier still: the maze is fixed, so the marble is almost the only thing that changes between images. The probe scores should therefore be compared with this baseline rather than with zero.
+This is consistent with Saxe et al.@saxe_random_nodate , who show that convolutional architectures can extract useful features with random weights.
+Our setting makes it easier still: the maze is fixed, so the marble is almost the only thing that changes between images.
+The probe scores should therefore be compared with this baseline rather than with zero.
 
 == Decoder
-In order to look at the world model we can train a decoder from the latent space.
-A last thing we can do to check on the embedding is to create a decoder, that shows us how the predictor behaves using images.
 
-The decoder is a simple CNN that takes the latent and outputs an image.
+A last thing we can do to check on the embedding is to create a decoder, that shows us how the predictor behaves using images.
 It is trained using the same data as the world model, but with a loss on the image space.
 
 In @rollout1 and @rollout2 we show, using the decoder, the predicted output for 2 given runs, after forwarding the initial state through the predictor for 2, 4, 8 and 16 frames.
 The first row shows the true image, the second row is the encoded and decoded true image, and the third row is the predicted and decoded image.
 
-In @rollout1 we can see that the model predicts well until the end of the run, while in @rollout2 we can see that the model is unsure about the marble position. It predicts a superposition of two states above and below a wall.
+In @rollout1 we can see that the model predicts well until the end of the run, while in @rollout2 the model is unsure about the marble position.
+It predicts a superposition of two states above and below a wall.
 This is a great example of how the world model can represent uncertainty, and how this uncertainty can pose problems for long-term predictions.
 
-There is several ways to handle uncertainty, like using a variational model, ensemble voting, or stopping the prediction when the entropy is over a threshold. These approaches were not implemented in our model, but could be interesting to explore in the future.
+There is several ways to handle uncertainty, like using a variational model, ensemble voting, or stopping the prediction when the entropy is over a threshold.
+These approaches were not implemented in our model, but could be interesting to explore in the future.
 
 // three rows, one is the true image, second is the encoded + decoded true state and the third is the predicted + decoded state
 // figure 2 shows good prediction until the end
@@ -198,8 +205,8 @@ This is a classical method for closed loop control task.
 The main idea of MPC is using a swarm of random action, evolve them all using a world model (a simulation for example), and pick the sequence that ends up lowering a specific cost function at the end.
 The first action of this sequence is then applied, and the loop start again.
 
-CEM is a method that helps speed up the research for good trajectories. Instead of only doing random swarms.
-It goes iteratively, starting with a random swarm, keeping the top runs, and computing their mean and standard deviation before relaunching a new swarm using the new mean and std values.
+CEM is a method that helps speed up the research for good trajectories.
+It goes iteratively, starting with a random swarm, computes the mean and standard deviation of the best scoring sequences before relaunching a new swarm using these new values.
 This can be done over multiple passes before returning the last mean of the best action sequences.
 
 #figure(
@@ -215,11 +222,12 @@ Using MPC makes it possible to change the goal without retraining, we simply hav
 
 In order to evaluate the different states, we started by using the distance in the world model latent.
 $
-norm(z_"pred" - z_"goal")
+norm(hat(z)_"pred" - z_"goal")
 $
 We hardcode $z_"goal"$ when initiating the control loop, by embedding the goal state : marble at the end position without speed and without any board tilt.
 This result in an intrinsic cost that the actor (here our MPC) will want to minimize.
-This didn't work so well, it is only slightly better than random actions (see @tab:mpc-results) as the embedding space's distance doesn't represent the distance in the maze correctly. This is because it doesn't only hold the position data, but also the rest of the world state like the board tilt and marble speed.
+This didn't work so well, it is only slightly better than random actions (see @tab:mpc-results) as the embedding space's distance doesn't represent the distance in the maze correctly.
+This is because it doesn't only hold the position data, but also the rest of the world state like the board tilt and marble speed.
 In order to compare our current cost to the "perfect" cost we ran Breadth First Search from the goal cell, to get the maze distances.
 Then we plotted the different costs when embedding a marble in the each cell center with no tilt and speed.
 
@@ -235,9 +243,11 @@ Then we plotted the different costs when embedding a marble in the each cell cen
  We can clearly see that after 3 cells, this cost is really bad and doesn't reflect the maze geometry well. Still the embedding understand walls and this could be used with for example with hierarchical planners that predict further by setting sub goals.
 
 A solution to this is to use a critic model, in our case a Siamese @bromley_signature_nodate network, which is actually a precursor to the JEPA architecture.
-This is an architecture LeCun's view wants to replace by regularized losses (like VICReg @bardes_vicreg_2021 and SIGReg @balestriero_lejepa_2025) as it doesn't scale well. In our case we apply it to a small latent space, so we don't need scale.
+This is an architecture LeCun's view wants to replace by regularized losses (like VICReg @bardes_vicreg_2021 and SIGReg @balestriero_lejepa_2025) as it doesn't scale well.
+In our case we apply it to a small latent space, so we don't need scale.
  
- We train an MLP to map the WM latent into a new latent space which is better at encoding distance in the maze. We define the cost as the distance between our two new embeddings, which makes it symmetric and respecting the triangle inequality.
+We train an MLP to map the WM latent into a new latent space which is better at encoding distance in the maze.
+We define the cost as the distance between our two new embeddings, which makes it symmetric and respecting the triangle inequality.
 
 #figure(
   image("assets/figures/critic.svg"),
@@ -253,7 +263,7 @@ L = cases(
   max(100 - d, 0)^2 &"for random pairs"
 )
 $
-where $d = norm(z'_"pred" - z'_"goal")$ is the distance between the new embeddings and $lambda = 1000$.
+where $d = norm(z'_a - z'_b)$ is the distance between the new embeddings and $lambda = 1000$.
 Thus consecutive frames try to have at most distance of 1 and the new latent space relates the distance to the number of frames needed to go from one state to another, which takes walls into account.
 Again we compare this new embedding distance from our critic to the BFS result, and see that it represents the maze layout much better.
 
@@ -266,8 +276,6 @@ Again we compare this new embedding distance from our critic to the BFS result, 
    caption:[Comparing a perfect BFS search on the maze and our critic cost]
 )
 
-
- 
 //TODO explain why this should be done in the wm embedding directly (it shouldn't know about goals and costs)
 = Results
 == Overview of the Model
@@ -285,8 +293,10 @@ The critic adds another 91k.
 
 In order to evaluate our model, we made the marble start from each of the 63 other cells of the board, with the same end goal and with a maximum of 100 steps (15 s of simulated time).
 We repeated this evaluation three times, as CEM samples random actions.
-The planner reaches the goal in 82.5% of the runs (53, 52 and 51 out of 63). Successful runs take 39 steps on average (median 36), which corresponds to 5.9 s of simulated time.
-As a comparison, we ran the same evaluation with the distance in the world model latent as the cost, and with random actions. The results by starting distance are given in @tab:mpc-results.
+The planner reaches the goal in 82.5% of the runs (53, 52 and 51 out of 63).
+Successful runs take 39 steps on average (median 36), which corresponds to 5.9 s of simulated time.
+As a comparison, we ran the same evaluation with the distance in the world model latent as the cost, and with random actions.
+The results by starting distance are given in @tab:mpc-results.
 
 #figure(
   table(
@@ -301,11 +311,13 @@ As a comparison, we ran the same evaluation with the distance in the world model
   caption: [Success rate within 100 steps from all 63 starting cells, by distance to the goal (shortest path in the maze, computed with BFS). The two planners were evaluated 3 times (189 runs each), the random actions 10 times (630 runs). The mean number of steps only includes the successful runs.],
 ) <tab:mpc-results>
 
-With the latent distance, the planner only works close to the goal: it never succeeds from 10 cells or more. The world model is the same in both cases, so the improvement comes from the critic alone.
+With the latent distance, the planner only works close to the goal: it never succeeds from 10 cells or more.
+The world model is the same in both cases, so the improvement comes from the critic alone.
 
 With the critic, the success rate doesn't simply drop with the distance, the starting position matters more: 42 of the 63 cells succeed in all three evaluations, while 3 cells fail every time.
 
-We also let it run for every pair of corners as a start/goal. We had to adapt rendering as the model was trained with fixed green and red circles.
+We also let it run for every pair of corners as a start/goal.
+We had to adapt rendering as the model was trained with fixed green and red circles.
 
 #figure(
   image("assets/corner_runs.png", width: 100%),
@@ -324,7 +336,7 @@ This doesn't force the planner to move as fast as possible, and moving later is 
 
 For the second cause we could have adapted our MPC to reduce the cost in the least amount of moves instead of using a fixed amount of actions each round.
 The first one would be harder to solve, but we have some ideas, like using a variational latent space as in VAEs, or using a hierarchical planner which would use multiple prediction heads, each specialized on a certain timescale.
-These remain to be tested.
+These remain to be tested on our problem.
 
 
 // TODO Physics: it looks like an Euler integration step, $x_(t+1) = x_t + Delta t dot(x)_t$, which is how your simulator updates the marble's position. That makes it a natural choice for a dynamical system.
